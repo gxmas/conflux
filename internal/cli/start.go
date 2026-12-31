@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -32,12 +31,7 @@ func runStart(args []string, stdout, stderr io.Writer) int {
 	defer client.Close()
 	var out engine.StartData
 	if err := client.Call(rpc.CmdStart, engine.StartArgs{Folder: dir}, &out); err != nil {
-		var re *rpc.RemoteError
-		if errors.As(err, &re) {
-			fmt.Fprintf(stderr, "conflux: %s\n", re.Msg)
-		} else {
-			fmt.Fprintf(stderr, "conflux start: %v\n", err)
-		}
+		printCallError(stderr, "start", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "started run %s\n", out.RunID)

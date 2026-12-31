@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -29,6 +30,7 @@ var commands []command
 
 func init() {
 	commands = []command{
+		{"answer", "answer a question (answer <run> <question-id> <answer>)", runAnswer},
 		{"profile", "draft a repo profile (profile init <repo-dir>)", runProfile},
 		{"serve", "run the engine in the foreground", runServe},
 		{"start", "start a run of a unit (start <unit-folder>)", runStart},
@@ -73,4 +75,15 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 // engine goes through it.
 func Dial() (*rpc.Client, error) {
 	return rpc.Dial(config.Home(), true)
+}
+
+// printCallError prints the error of an engine call made by command cmd:
+// the engine's own message when the engine refused, else the call error.
+func printCallError(stderr io.Writer, cmd string, err error) {
+	var re *rpc.RemoteError
+	if errors.As(err, &re) {
+		fmt.Fprintf(stderr, "conflux: %s\n", re.Msg)
+		return
+	}
+	fmt.Fprintf(stderr, "conflux %s: %v\n", cmd, err)
 }

@@ -36,6 +36,7 @@ type runLoop struct {
 	order    []string // run IDs in start order, for core.Decide
 	sessions int      // agent sessions running, machine-wide
 	closed   bool
+	notify   notifyHub
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -55,6 +56,11 @@ type activeRun struct {
 	// broken is set when the state can no longer follow the log; the run
 	// is not scheduled any more.
 	broken bool
+	// questions keeps what resuming an item after an answer needs.
+	questions questionState
+	// signals holds, per run notification kind, whether it held at the
+	// last notifyRunsLocked.
+	signals map[string]bool
 }
 
 func newRunLoop(e *Engine) *runLoop {
@@ -177,6 +183,7 @@ func (l *runLoop) close() {
 	l.cancel()
 	l.mu.Unlock()
 	l.wg.Wait()
+	l.notify.wait()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, r := range l.active {
@@ -203,8 +210,9 @@ func (r *activeRun) record(typ, item string, data any) error {
 }
 
 // scheduleLocked asks core.Decide what to do and starts the items it
-// names. Merges, final checks and completion are not handled in this
-// version. l.mu must be held.
+// names, then notifies runs that became complete, stuck or failed their
+// final check. Merges, final checks and completion are not handled in
+// this version. l.mu must be held.
 func (l *runLoop) scheduleLocked() {
 	if l.closed {
 		return
@@ -238,13 +246,14 @@ func (l *runLoop) scheduleLocked() {
 			l.e.log.Printf("run %s: item %s: %v", r.id, si.Item, err)
 		}
 	}
+	l.notifyRunsLocked()
 }
 
 // startItemLocked prepares the item's worktree and attempt folder,
 // records item.started and starts the agent session. An item that can't be
 // prepared is held (not started again in this process) and nothing is
-// recorded; an agent that can't start is recorded as item.failed. l.mu
-// must be held.
+// recorded; an agent that can't start, or can't get the answer it resumes
+// with, is recorded as item.failed. l.mu must be held.
 func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 	p, err := l.prepareLocked(r, si)
 	if err != nil {
@@ -276,10 +285,14 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 		Policy:         agent.Policy{WriteDirs: writeDirs(p.worktree, repo.Path)},
 		TimeLimit:      r.unit.Settings.Budgets.AttemptTime,
 	}
+	if err := l.resumeTaskLocked(r, si.Item, &task); err != nil {
+		return r.record(core.EvItemFailed, si.Item, core.ItemFailedData{Reason: "cannot pass the answer to the agent: " + err.Error()})
+	}
 	s, err := l.startSessionLocked(r.cfg, task)
 	if err != nil {
 		return r.record(core.EvItemFailed, si.Item, core.ItemFailedData{Reason: "agent did not start: " + err.Error()})
 	}
+	r.questions.keepResumeToken(si.Item, s.ResumeToken())
 	l.sessions++
 	l.wg.Add(1)
 	go l.wait(r, si.Item, si.Attempt, p.out, p.worktree, s)
@@ -370,7 +383,8 @@ func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s
 }
 
 // finishLocked reads the attempt's outcome.json: "done" gives item.finished
-// (at the worktree's HEAD) then item.queued; anything else is item.failed.
+// (at the worktree's HEAD) then item.queued, "ask" puts the item in waiting
+// on a question; anything else is item.failed.
 func (l *runLoop) finishLocked(r *activeRun, item, out, wt string, exit agent.Exit, werr error) error {
 	o, err := readOutcome(out)
 	if err != nil {
@@ -379,13 +393,12 @@ func (l *runLoop) finishLocked(r *activeRun, item, out, wt string, exit agent.Ex
 			Output: existing(filepath.Join(out, TranscriptFile)),
 		})
 	}
+	if o.Kind == "ask" {
+		return l.askLocked(r, item, out, o)
+	}
 	if o.Kind != "done" {
-		reason := fmt.Sprintf("outcome %q is not handled for an item", o.Kind)
-		if o.Kind == "ask" {
-			reason = "the agent asked a question; questions are not handled in this version"
-		}
 		return r.record(core.EvItemFailed, item, core.ItemFailedData{
-			Reason: reason,
+			Reason: fmt.Sprintf("outcome %q is not handled for an item", o.Kind),
 			Output: existing(filepath.Join(out, agentcli.OutcomeFile)),
 		})
 	}
