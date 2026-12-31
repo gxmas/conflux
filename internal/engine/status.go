@@ -27,7 +27,11 @@ type RunStatus struct {
 	State     string           `json:"state"`
 	Items     []ItemStatus     `json:"items"`
 	Questions []QuestionStatus `json:"questions"`
-	Error     string           `json:"error,omitempty"`
+	// SourceChanged lists the items whose spec in the unit folder changed
+	// after the run started (from the last source.changed event). The
+	// changes are not applied in this version.
+	SourceChanged []string `json:"source_changed,omitempty"`
+	Error         string   `json:"error,omitempty"`
 }
 
 // ItemStatus is one item of a run.
@@ -94,14 +98,24 @@ func RunStatusOf(runDir string) RunStatus {
 		rs.Error = err.Error()
 		return rs
 	}
+	sawStart := false
 	for _, e := range events {
-		if e.Type == core.EvRunStarted {
+		switch {
+		case e.Type == core.EvRunStarted && !sawStart:
+			sawStart = true
 			var d core.RunStartedData
 			if json.Unmarshal(e.Data, &d) == nil {
 				rs.Unit = d.Unit
 			}
-			break
+		case e.Type == core.EvSourceChanged:
+			var d core.SourceChangedData
+			if json.Unmarshal(e.Data, &d) == nil {
+				rs.SourceChanged = d.Items
+			}
 		}
+	}
+	if len(rs.SourceChanged) == 0 {
+		rs.SourceChanged = nil
 	}
 	u, err := ReadUnit(runDir)
 	if err != nil {

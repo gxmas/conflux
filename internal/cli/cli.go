@@ -31,8 +31,9 @@ func init() {
 	commands = []command{
 		{"profile", "draft a repo profile (profile init <repo-dir>)", runProfile},
 		{"serve", "run the engine in the foreground", runServe},
-		{"status", "show runs, items and questions (status [--json] [<run>])", runStatus},
+		{"status", "show runs, items and questions (status [--json] [--follow] [<run>])", runStatus},
 		{"version", "print the version", runVersion},
+		{"watch", "follow an item's agent transcript (watch <run> <item>)", runWatch},
 	}
 }
 

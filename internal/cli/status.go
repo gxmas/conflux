@@ -6,21 +6,24 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/gxmas/conflux/internal/config"
 	"github.com/gxmas/conflux/internal/engine"
 )
 
-// runStatus handles `conflux status [--json] [<run>]`. It reads the runs'
-// files directly and never talks to the engine, so it works while the
-// engine is down. It exits 1 when a run can't be read (the others are still
-// printed).
+// runStatus handles `conflux status [--json] [--follow] [<run>]`. It reads
+// the runs' files directly and never talks to the engine, so it works while
+// the engine is down. It exits 1 when a run can't be read (the others are
+// still printed). With --follow it prints the status again each time an
+// event is appended, until interrupted.
 func runStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("conflux status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprintln(stderr, "usage: conflux status [--json] [<run>]") }
+	fs.Usage = func() { fmt.Fprintln(stderr, "usage: conflux status [--json] [--follow] [<run>]") }
 	asJSON := fs.Bool("json", false, "print JSON")
+	follow := fs.Bool("follow", false, "print the status again after each new event")
 
 	// Flags may come before or after the run.
 	var runs []string
@@ -45,6 +48,10 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	runID := ""
 	if len(runs) == 1 {
 		runID = runs[0]
+	}
+
+	if *follow {
+		return followStatus(config.Home(), runID, *asJSON, stdout, stderr)
 	}
 
 	st, err := engine.ReadStatus(config.Home(), runID)
@@ -88,6 +95,9 @@ func printStatus(w io.Writer, st *engine.Status) {
 			fmt.Fprintf(tw, "  %s\t%s\t%s\tattempt %d\t%s\n", it.ID, it.Repo, it.State, it.Attempt, it.Worktree)
 		}
 		tw.Flush()
+		if len(r.SourceChanged) > 0 {
+			fmt.Fprintf(w, "  %s\n", sourceChangedWarning(r.SourceChanged))
+		}
 		for _, q := range r.Questions {
 			if q.Answered {
 				continue
@@ -105,4 +115,11 @@ func printStatus(w io.Writer, st *engine.Status) {
 			}
 		}
 	}
+}
+
+// sourceChangedWarning is the line status prints for a run whose unit folder
+// was edited after it started.
+func sourceChangedWarning(items []string) string {
+	return "unit folder changed after start: " + strings.Join(items, ", ") +
+		"; changes are not applied in this version"
 }
