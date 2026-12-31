@@ -19,8 +19,8 @@ and expects no graph problems, 14 items, and the dependencies below.
   issue's order.
 - **`title`:** the issue title.
 - **`depends_on`:** the table in `docs/design/TRIAL-LOG.md`, "The work
-  unit", with #6 depending on #11. The parent issues #4 and #5 depend on
-  their slices (see the misfits below).
+  unit", with #6 depending on #11. The parent issues #4 and #5 are
+  `done: true` with no dependencies (see the misfits below).
 - **`touches`:** only files the issue names, or that hold a function it
   names (checked against the Pantry tree at `9bf18b7`). Spec names such as
   "`ValidateSpec`" became `test/Pantry/ValidateSpec.hs`. `CHANGELOG.md` is
@@ -42,30 +42,22 @@ and expects no graph problems, 14 items, and the dependencies below.
 | #16 | #13, #11 |
 | #7 | #6, #13, #14, #15 |
 | #2 | #10, #14 |
-| #4 | #12, #13, #14, #15, #16 |
-| #5 | #6, #7, #8, #9, #10 |
+| #4, #5 | `done: true`, no dependencies |
 
 ## Issues that did not fit
 
 **#4 and #5 are parent issues, and the folder format has no parents.**
-The trial ran only their 12 slices (TRIAL-LOG, "The work unit"). The
-GitHub adapter would make a parent the unit itself, but a folder holds
-one unit, and the 14-item count asks for both parents as items. They are
-transcribed as items that depend on all their slices, so they run last
-and check the whole feature against the parent's text. An agent given the
-full parent spec could redo work the slices already did. Choices for the
-human:
-
-1. Keep them as items (as here), with the parent spec as a final check.
-2. Drop them (12 items) and copy each parent's text into the unit goal.
-3. Mark them `done: true`, so their text reaches their dependents as
-   context. Nothing depends on them, so this only records them.
+The trial ran only their 12 slices (TRIAL-LOG, "The work unit"); the
+parents were closed by the final pull request. Three choices were put to
+the human: keep them as items that run after their slices, drop them
+(12 items), or mark them `done: true`. **Decided 2026-12-31: `done:
+true`.** They stay in the folder as a record, never run, and nothing
+depends on them. This matches the trial.
 
 **#5 has no acceptance section.** Its last sections are "Order and
-release" and "Slices". The graph check needs `## Acceptance`, so this is
-the only spec with added text: an `## Acceptance` section saying that the
-acceptance criteria of #6 to #10 all hold together. It goes with the
-choice above; option 2 or 3 removes it.
+release" and "Slices". The graph check skips the Acceptance check for
+done items, so #5's spec is the issue text unchanged, with no added
+section.
 
 ## Fits, with notes
 
@@ -88,7 +80,7 @@ choice above; option 2 or 3 removes it.
 
 | Question | Answer |
 |---|---|
-| Does `## Acceptance` fit? | Yes for the 12 slices and #2: a heading rename. No for #5, which has no acceptance criteria. |
+| Does `## Acceptance` fit? | Yes for the 12 slices and #2: a heading rename. #5 has none, which is fine because it is `done: true`. |
 | Does `depends_on` fit? | Yes. The issues' "Depends on" sentences match the trial's table, except #6 (on #11, by the trial's rule). |
 | Does `touches` fit? | Yes, as file paths. Some issues name functions but not files, so `touches` needs a little inference. |
-| Do parent issues fit? | No. The folder format has no parent; #4 and #5 are items depending on their slices until the human chooses. |
+| Do parent issues fit? | No. The folder format has no parent; #4 and #5 are `done: true` (decided by the human). |

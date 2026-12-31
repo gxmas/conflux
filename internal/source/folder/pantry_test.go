@@ -44,12 +44,12 @@ func TestPantryUnitLoads(t *testing.T) {
 	}
 
 	// The table in docs/design/TRIAL-LOG.md "The work unit", with #6
-	// depending on #11, plus the parent issues #4 and #5 depending on
-	// their slices.
+	// depending on #11. The parent issues #4 and #5 are done: true with no
+	// dependencies, as the trial never ran them as items.
 	want := map[string][]string{
 		"2":  {"10", "14"},
-		"4":  {"12", "13", "14", "15", "16"},
-		"5":  {"6", "7", "8", "9", "10"},
+		"4":  nil,
+		"5":  nil,
 		"6":  {"11"},
 		"7":  {"6", "13", "14", "15"},
 		"8":  {"6"},
@@ -61,6 +61,12 @@ func TestPantryUnitLoads(t *testing.T) {
 		"14": {"12"},
 		"15": {"12"},
 		"16": {"11", "13"},
+	}
+	for id, it := range u.Items {
+		parent := id == "4" || id == "5"
+		if it.Done != parent {
+			t.Errorf("item %s: done = %v, want %v", id, it.Done, parent)
+		}
 	}
 	for id, deps := range want {
 		it, ok := u.Items[id]
