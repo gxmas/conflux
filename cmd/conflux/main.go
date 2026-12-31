@@ -9,6 +9,7 @@ import (
 
 	"github.com/gxmas/conflux/internal/agentcli"
 	"github.com/gxmas/conflux/internal/cli"
+	"github.com/gxmas/conflux/internal/runcli"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -19,8 +20,8 @@ func main() {
 }
 
 // dispatch picks the command from the program name: run as conflux-agent
-// (through a symlink the engine puts on the agent's PATH) it is the agent
-// command, otherwise the conflux CLI.
+// or conflux-run (through the symlinks the engine puts on the agent's PATH)
+// it is that command, otherwise the conflux CLI.
 func dispatch(argv []string, stdout, stderr io.Writer) int {
 	if len(argv) == 0 {
 		return run(nil, stdout, stderr)
@@ -28,6 +29,8 @@ func dispatch(argv []string, stdout, stderr io.Writer) int {
 	switch strings.TrimSuffix(filepath.Base(argv[0]), ".exe") {
 	case "conflux-agent":
 		return agentcli.Run(argv[1:], stdout, stderr)
+	case "conflux-run":
+		return runcli.Run(argv[1:], stdout, stderr)
 	default:
 		return run(argv[1:], stdout, stderr)
 	}

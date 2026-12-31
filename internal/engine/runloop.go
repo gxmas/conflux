@@ -272,7 +272,7 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 		TranscriptPath: filepath.Join(p.out, TranscriptFile),
 		PathPrepend:    bin,
 		Model:          r.cfg.Models.Item,
-		Env:            agentEnv(l.e.home, bin, p.out, p.worktree, p.base),
+		Env:            append(agentEnv(l.e.home, bin, p.out, p.worktree, p.base), slotEnv(r.id, si.Item)...),
 		Policy:         agent.Policy{WriteDirs: writeDirs(p.worktree, repo.Path)},
 		TimeLimit:      r.unit.Settings.Budgets.AttemptTime,
 	}
@@ -443,9 +443,9 @@ func isDir(p string) bool {
 // adapter adds only the credentials it declares.
 var envKeep = []string{"HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"}
 
-// agentEnv returns an item agent's complete environment: envKeep from the
-// engine's, PATH with bin first, CONFLUX_HOME and the conflux-agent
-// variables.
+// agentEnv returns an item agent's environment, apart from slotEnv:
+// envKeep from the engine's, PATH with bin first, CONFLUX_HOME and the
+// conflux-agent variables.
 func agentEnv(home, bin, out, wt, base string) []string {
 	var env []string
 	for _, k := range envKeep {
