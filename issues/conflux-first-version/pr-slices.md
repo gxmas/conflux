@@ -6,6 +6,13 @@ Status: final (generated 2026-12-30 with `/pr-slices` from
 See also: [brief.md](brief.md), [verification.md](verification.md),
 [approach.md](approach.md).
 
+**The GitHub issues are now the record.** Parent issue
+[gxmas/conflux#1](https://github.com/gxmas/conflux/issues/1) has one
+sub-issue per PR (PR N is issue #N+1), linked by "blocked by" links that
+form the dependency graph. Edit the issues, not this file. This file is the
+generated original; `github/generate.py` turns it into the issue drafts and
+`github/create.sh` created them (issue numbers in `github/state.json`).
+
 Each PR below is a self-contained prompt to paste into a fresh coding-agent
 session, in dependency order. The "Shared context" paragraph applies to
 every PR; paste it together with the PR prompt.
