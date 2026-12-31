@@ -4,9 +4,9 @@
 // "3.".
 //
 // This version holds the lock, restores the state of every run from disk,
-// answers "ping" on the socket, and starts runs ("start", in start.go and
-// runloop.go) up to the merge queue. Later commands register a handler
-// with Handle.
+// answers "ping" on the socket, starts runs ("start", in start.go and
+// runloop.go), and merges finished items and completes runs
+// (integrator.go). Later commands register a handler with Handle.
 package engine
 
 import (

@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -61,12 +62,17 @@ const (
 
 const profileYAML = "version: 1\ntest:\n  full: \"true\"\n"
 
-// isolateGit keeps the user's git config out of the test.
+// isolateGit keeps the user's git config out of the test and gives the
+// engine's merge commits an identity.
 func isolateGit(t *testing.T) {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, k := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
+		t.Setenv(k+"_NAME", "t")
+		t.Setenv(k+"_EMAIL", "t@example.invalid")
+	}
 }
 
 func gitT(t *testing.T, dir string, args ...string) string {
@@ -193,7 +199,7 @@ func waitStates(t *testing.T, home, runID string, want map[string]string) {
 	t.Fatalf("item states %v, want %v", got, want)
 }
 
-func TestStartRunsItemsToQueued(t *testing.T) {
+func TestStartRunsItemsToMerged(t *testing.T) {
 	isolateGit(t)
 	home := shortHome(t)
 	repo := newRepo(t, true)
@@ -211,31 +217,32 @@ func TestStartRunsItemsToQueued(t *testing.T) {
 	if !regexp.MustCompile(`^demo-\d{8}-[0-9a-f]{4}$`).MatchString(runID) {
 		t.Fatalf("run ID %q", runID)
 	}
-	waitStates(t, home, runID, map[string]string{"a": "queued", "b": "queued"})
+	events := waitEvent(t, home, runID, core.EvUnitComplete)
 
-	g := gitx.Repo{Dir: repo}
-	base, _ := g.RevParse("main")
-	if tip, err := g.RevParse("refs/heads/conflux/demo"); err != nil || tip != base {
-		t.Fatalf("unit branch conflux/demo at %q (%v), want %s", tip, err, base)
+	base := gitT(t, repo, "rev-parse", "main")
+	if n := gitT(t, repo, "rev-list", "--count", "--first-parent", base+"..conflux/demo"); n != "2" {
+		t.Errorf("unit branch conflux/demo has %s first-parent commits over main, want 2", n)
 	}
-	wts, err := g.Worktrees()
-	if err != nil {
-		t.Fatal(err)
+	worktrees := map[string]string{}
+	for _, ev := range events {
+		if ev.Type == core.EvItemStarted {
+			var d core.ItemStartedData
+			if err := json.Unmarshal(ev.Data, &d); err != nil {
+				t.Fatal(err)
+			}
+			worktrees[ev.Item] = d.Worktree
+		}
 	}
-	byBranch := map[string]string{}
-	for _, w := range wts {
-		byBranch[w.Branch] = w.Path
-	}
-	realHome, _ := filepath.EvalSymlinks(home)
 	for _, id := range []string{"a", "b"} {
 		branch := engine.ItemBranch(runID, id)
-		want := filepath.Join(realHome, "worktrees", runID, "app", id)
-		if got := byBranch[branch]; got != want {
-			t.Errorf("worktree of %s at %q, want %q", branch, got, want)
+		want := filepath.Join(home, "worktrees", runID, "app", id)
+		if worktrees[id] != want {
+			t.Errorf("worktree of %s at %q, want %q", branch, worktrees[id], want)
 		}
-		if _, err := os.Stat(filepath.Join(want, id+".txt")); err != nil {
-			t.Errorf("item %s's file: %v", id, err)
+		if _, err := os.Stat(worktrees[id]); !os.IsNotExist(err) {
+			t.Errorf("worktree of merged item %s still there (%v)", id, err)
 		}
+		gitT(t, repo, "cat-file", "-e", "conflux/demo:"+id+".txt")
 		if _, err := os.Stat(filepath.Join(engine.AttemptDir(home, runID, id, 1), "outcome.json")); err != nil {
 			t.Errorf("item %s outcome: %v", id, err)
 		}
@@ -244,10 +251,6 @@ func TestStartRunsItemsToQueued(t *testing.T) {
 		}
 	}
 
-	events, err := eventlog.ReadAll(filepath.Join(engine.RunDir(home, runID), core.EventsFile))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if len(events) == 0 || events[0].Type != core.EvRunStarted {
 		t.Fatalf("first event is not run.started: %v", events)
 	}
@@ -255,14 +258,15 @@ func TestStartRunsItemsToQueued(t *testing.T) {
 	for _, ev := range events[1:] {
 		perItem[ev.Item] = append(perItem[ev.Item], ev.Type)
 	}
-	want := []string{core.EvItemStarted, core.EvItemFinished, core.EvItemQueued}
+	want := []string{core.EvItemStarted, core.EvItemFinished, core.EvItemQueued, core.EvItemMerged}
 	for _, id := range []string{"a", "b"} {
 		if !reflect.DeepEqual(perItem[id], want) {
 			t.Errorf("events of %s: %v, want %v", id, perItem[id], want)
 		}
 	}
-	if len(events) != 7 {
-		t.Errorf("%d events, want 7", len(events))
+	wantRun := []string{core.EvBatchStarted, core.EvMergeCandidate, core.EvBatchStarted, core.EvMergeCandidate, core.EvUnitComplete}
+	if !reflect.DeepEqual(perItem[""], wantRun) {
+		t.Errorf("run events %v, want %v", perItem[""], wantRun)
 	}
 	if _, err := os.Stat(filepath.Join(engine.RunDir(home, runID), engine.UnitFile)); err != nil {
 		t.Error(err)
