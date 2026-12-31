@@ -64,12 +64,19 @@ type Snapshot struct {
 // of an interrupted attempt (after a crash or "pause now") and counts in
 // Interrupted. Starting it with attempt+1 is the fresh agent after a failed
 // check, verifier or rework, which kept the item's slot.
+//
+// ResumeToken identifies the agent session for a later resume (empty when
+// the adapter can't resume or the agent did not start). Prompt and
+// Transcript are the paths of the attempt's prompt.md and transcript.jsonl.
 type ItemStartedData struct {
-	Attempt    int        `json:"attempt"`
-	Worktree   string     `json:"worktree"`
-	Branch     string     `json:"branch"`
-	BaseCommit string     `json:"base_commit"`
-	Snapshots  []Snapshot `json:"snapshots,omitempty"`
+	Attempt     int        `json:"attempt"`
+	Worktree    string     `json:"worktree"`
+	Branch      string     `json:"branch"`
+	BaseCommit  string     `json:"base_commit"`
+	Snapshots   []Snapshot `json:"snapshots,omitempty"`
+	ResumeToken string     `json:"resume_token,omitempty"`
+	Prompt      string     `json:"prompt,omitempty"`
+	Transcript  string     `json:"transcript,omitempty"`
 }
 
 // ItemFinishedData is the payload of item.finished.

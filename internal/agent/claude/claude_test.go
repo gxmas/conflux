@@ -224,7 +224,7 @@ func TestSettingsDenyRules(t *testing.T) {
 	task.Policy = agent.Policy{
 		WriteDirs:    []string{f.worktree, "/cache/go", "/repo/.git"},
 		ReadDirs:     []string{"/snap/lib", "/snap/other"},
-		DenyCommands: []string{"git push", "git remote", "gh", "git config --global", "Bash(rm -rf /:*)", " "},
+		DenyCommands: []string{"git push", "git remote", "gh", "git config --global", "Bash(rm -rf /:*)", "rm * /*", " "},
 		AllowHosts:   []string{"proxy.golang.org"},
 	}
 	run(t, New(""), task)
@@ -237,7 +237,7 @@ func TestSettingsDenyRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDeny := []string{
-		"Bash(git push:*)", "Bash(git remote:*)", "Bash(gh:*)", "Bash(git config --global:*)", "Bash(rm -rf /:*)",
+		"Bash(git push:*)", "Bash(git remote:*)", "Bash(gh:*)", "Bash(git config --global:*)", "Bash(rm -rf /:*)", "Bash(rm * /*)",
 		"Edit(//snap/lib/**)", "Edit(//snap/other/**)",
 	}
 	if !slices.Equal(s.Permissions.Deny, wantDeny) {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/gxmas/conflux/internal/agent"
@@ -18,6 +17,7 @@ import (
 	"github.com/gxmas/conflux/internal/eventlog"
 	"github.com/gxmas/conflux/internal/gitx"
 	"github.com/gxmas/conflux/internal/model"
+	"github.com/gxmas/conflux/internal/profile"
 )
 
 // runLoop runs the items of the runs started by this engine process. Every
@@ -49,6 +49,8 @@ type activeRun struct {
 	state   *core.RunState
 	log     *eventlog.Log
 	cfg     *config.Config // the config the run started with
+	// profiles holds the profile of every repo of the unit, by repo name.
+	profiles map[string]*profile.Profile
 	// held items could not be prepared (their worktree failed); they are
 	// not started again in this process.
 	held map[string]bool
@@ -240,45 +242,44 @@ func (l *runLoop) scheduleLocked() {
 	}
 }
 
-// startItemLocked prepares the item's worktree and attempt folder,
-// records item.started and starts the agent session. An item that can't be
-// prepared is held (not started again in this process) and nothing is
-// recorded; an agent that can't start is recorded as item.failed. l.mu
-// must be held.
+// startItemLocked prepares the item's worktree and attempt folder, starts
+// the agent session and records item.started with the session's resume
+// token. An item that can't be prepared is held (not started again in this
+// process) and nothing is recorded; an agent that can't start is recorded
+// as item.started then item.failed. l.mu must be held.
 func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 	p, err := l.prepareLocked(r, si)
 	if err != nil {
 		r.held[si.Item] = true
 		return err
 	}
-	if err := r.record(core.EvItemStarted, si.Item, core.ItemStartedData{
+	started := core.ItemStartedData{
 		Attempt:    si.Attempt,
 		Worktree:   p.worktree,
 		Branch:     p.branch,
 		BaseCommit: p.base,
-	}); err != nil {
-		return err
+		Prompt:     p.prompt,
+		Transcript: p.transcript,
 	}
-
-	repo := r.unit.Repos[r.unit.Items[si.Item].Repo]
-	bin := filepath.Join(r.dir, BinDir)
-	task := agent.Task{
-		Role:           agent.RoleItem,
-		RunID:          r.id,
-		ItemID:         si.Item,
-		Worktree:       p.worktree,
-		PromptFile:     p.prompt,
-		OutDir:         p.out,
-		TranscriptPath: filepath.Join(p.out, TranscriptFile),
-		PathPrepend:    bin,
-		Model:          r.cfg.Models.Item,
-		Env:            agentEnv(l.e.home, bin, p.out, p.worktree, p.base),
-		Policy:         agent.Policy{WriteDirs: writeDirs(p.worktree, repo.Path)},
-		TimeLimit:      r.unit.Settings.Budgets.AttemptTime,
-	}
-	s, err := l.startSessionLocked(r.cfg, task)
+	s, err := l.startSessionLocked(r, si, p)
 	if err != nil {
+		if rerr := r.record(core.EvItemStarted, si.Item, started); rerr != nil {
+			return rerr
+		}
 		return r.record(core.EvItemFailed, si.Item, core.ItemFailedData{Reason: "agent did not start: " + err.Error()})
+	}
+	started.ResumeToken = s.ResumeToken()
+	if err := r.record(core.EvItemStarted, si.Item, started); err != nil {
+		// The attempt isn't in the log, so its session must not run.
+		s.Stop(agent.StopNow)
+		l.wg.Add(1)
+		go func() {
+			defer l.wg.Done()
+			for range s.Events() {
+			}
+			s.Wait()
+		}()
+		return err
 	}
 	l.sessions++
 	l.wg.Add(1)
@@ -289,20 +290,28 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 // prepared is what an attempt starts from.
 type prepared struct {
 	worktree, branch, base string
-	out, prompt            string // the attempt folder and its prompt file
+	gitDir                 string // the repo's common git dir
+	// the attempt folder, its prompt and system files, and where the
+	// transcript goes
+	out, prompt, system, transcript string
 }
 
 // prepareLocked returns the item's worktree, creating it on a new item
 // branch at the unit branch tip unless the item already has one, and
-// creates the attempt folder with its prompt. An item branch that exists
-// without its worktree is an error. l.mu must be held.
+// creates the attempt folder with its prompt and system files. An item
+// branch that exists without its worktree is an error. l.mu must be held.
 func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, error) {
 	it := r.unit.Items[si.Item]
 	st := r.state.Items[si.Item]
+	repo := r.unit.Repos[it.Repo]
+	g := gitx.Repo{Dir: repo.Path}
 	p := prepared{worktree: st.Worktree, branch: st.Branch, base: st.BaseCommit}
+	gitDir, err := g.CommonDir()
+	if err != nil {
+		return p, err
+	}
+	p.gitDir = gitDir
 	if p.worktree == "" || !isDir(p.worktree) {
-		repo := r.unit.Repos[it.Repo]
-		g := gitx.Repo{Dir: repo.Path}
 		p.worktree = worktreePath(l.e.home, r.cfg, r.id, it.Repo, repo, si.Item)
 		p.branch = ItemBranch(r.id, si.Item)
 		tip, err := g.RevParse("refs/heads/" + r.unit.UnitBranch)
@@ -331,21 +340,35 @@ func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, erro
 	if err := os.MkdirAll(p.out, 0o700); err != nil {
 		return p, err
 	}
-	p.prompt = filepath.Join(p.out, PromptFile)
-	if err := os.WriteFile(p.prompt, []byte(placeholderPrompt(r.unit, it)), 0o600); err != nil {
-		return p, err
-	}
-	return p, nil
+	p.transcript = filepath.Join(p.out, TranscriptFile)
+	p.prompt, p.system, err = r.writePrompts(l.e.home, si, p.out)
+	return p, err
 }
 
-// startSessionLocked starts task with the adapter cfg names. l.mu must be
-// held.
-func (l *runLoop) startSessionLocked(cfg *config.Config, task agent.Task) (agent.Session, error) {
-	a, err := l.adapterLocked(cfg)
+// startSessionLocked starts the item agent of attempt p with the adapter
+// the run's config names, the model for the item role, the item policy and
+// the minimal environment. l.mu must be held.
+func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared) (agent.Session, error) {
+	a, err := l.adapterLocked(r.cfg)
 	if err != nil {
 		return nil, err
 	}
-	return a.Start(l.ctx, task)
+	bin := filepath.Join(r.dir, BinDir)
+	return a.Start(l.ctx, agent.Task{
+		Role:           agent.RoleItem,
+		RunID:          r.id,
+		ItemID:         si.Item,
+		Worktree:       p.worktree,
+		PromptFile:     p.prompt,
+		SystemFile:     p.system,
+		OutDir:         p.out,
+		TranscriptPath: p.transcript,
+		PathPrepend:    bin,
+		Model:          r.cfg.Models.Item,
+		Env:            agentEnv(l.e.home, bin, p.out, p.worktree, p.base),
+		Policy:         itemPolicy(p, r.profiles[r.unit.Items[si.Item].Repo], a.Capabilities().Hosts),
+		TimeLimit:      r.unit.Settings.Budgets.AttemptTime,
+	})
 }
 
 // wait drains and waits for a session, then records its result and
@@ -464,31 +487,6 @@ func agentEnv(home, bin, out, wt, base string) []string {
 		agentcli.EnvWorktree+"="+wt,
 		agentcli.EnvBase+"="+base,
 	)
-}
-
-// writeDirs returns the worktree plus the repo's .git folder, where
-// worktree commits store their objects.
-func writeDirs(wt, repoDir string) []string {
-	dirs := []string{wt}
-	if gd := filepath.Join(repoDir, ".git"); isDir(gd) {
-		dirs = append(dirs, gd)
-	}
-	return dirs
-}
-
-// placeholderPrompt returns the item's prompt until the prompt builder is
-// wired in: the unit goal, the item spec and how to finish.
-func placeholderPrompt(u *model.Unit, it *model.Item) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Unit %s\n\n%s\n\n# Your item: %s", u.Name, strings.TrimSpace(u.Goal), it.ID)
-	if it.Title != "" {
-		fmt.Fprintf(&b, " (%s)", it.Title)
-	}
-	fmt.Fprintf(&b, "\n\nRepo: %s\n\n%s\n\n", it.Repo, strings.TrimSpace(it.Spec))
-	b.WriteString("Commit your work on this branch, then run `conflux-agent done --report <file>` with a report holding the sections ")
-	b.WriteString(strings.Join(agentcli.RequiredSections, ", "))
-	b.WriteString(".\n")
-	return b.String()
 }
 
 // ErrRunNotActive is returned by RecordEvent for a run this engine process
