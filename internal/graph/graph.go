@@ -98,6 +98,13 @@ func Check(u *model.Unit) []Problem {
 		add(cycle[0], "depends_on", "dependency cycle: %s", strings.Join(append(cycle, cycle[0]), " -> "))
 	}
 
+	SortProblems(ps)
+	return ps
+}
+
+// SortProblems sorts ps in place by item ID, then field, then message, so
+// unit-level problems (empty Item) come first. The sort is stable.
+func SortProblems(ps []Problem) {
 	sort.SliceStable(ps, func(i, j int) bool {
 		a, b := ps[i], ps[j]
 		if a.Item != b.Item {
@@ -108,7 +115,6 @@ func Check(u *model.Unit) []Problem {
 		}
 		return a.Message < b.Message
 	})
-	return ps
 }
 
 // LongestChain returns, for each item, the number of items on the longest
