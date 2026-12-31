@@ -11,7 +11,6 @@ package engine_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,43 +31,6 @@ const (
 	realAgentTimeout = 15 * time.Minute
 	realAgentPoll    = time.Second
 )
-
-// Exit codes of the conflux-run shim: a call without a command, and a
-// command that can't start.
-const (
-	runExitUsage    = 2
-	runExitNotFound = 127
-)
-
-// init makes the test binary act as conflux-run, which the engine links to
-// its own executable: it runs the command after "--". TestMain only knows
-// conflux-agent, and without this the agent's builds would rerun this test.
-func init() {
-	if filepath.Base(os.Args[0]) != "conflux-run" {
-		return
-	}
-	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "--" {
-		args = args[1:]
-	}
-	if len(args) == 0 {
-		os.Stderr.WriteString("conflux-run: no command\n")
-		os.Exit(runExitUsage)
-	}
-	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	err := cmd.Run()
-	var ee *exec.ExitError
-	switch {
-	case err == nil:
-		os.Exit(0)
-	case errors.As(err, &ee):
-		os.Exit(ee.ExitCode())
-	default:
-		os.Stderr.WriteString("conflux-run: " + err.Error() + "\n")
-		os.Exit(runExitNotFound)
-	}
-}
 
 // realAgentRepo makes a remote-less Go module repo with a profile, and a
 // unit folder holding one item, "it", with spec.
@@ -126,16 +88,16 @@ func startRealEngine(t *testing.T, home string) {
 	})
 }
 
-// firstItemEnd waits for the run's first item.queued or item.failed and
-// returns that event.
-func firstItemEnd(t *testing.T, home, runID string) eventlog.Event {
+// firstItemEnd waits for the run's first event of one of the types in
+// ends and returns it. It fails the test after realAgentTimeout.
+func firstItemEnd(t *testing.T, home, runID string, ends ...string) eventlog.Event {
 	t.Helper()
 	path := filepath.Join(engine.RunDir(home, runID), core.EventsFile)
 	deadline := time.Now().Add(realAgentTimeout)
 	for time.Now().Before(deadline) {
 		events, _ := eventlog.ReadAll(path)
 		for _, ev := range events {
-			if ev.Type == core.EvItemQueued || ev.Type == core.EvItemFailed {
+			if slices.Contains(ends, ev.Type) {
 				return ev
 			}
 		}
@@ -145,9 +107,8 @@ func firstItemEnd(t *testing.T, home, runID string) eventlog.Event {
 	return eventlog.Event{}
 }
 
-// TestRealAgentSmoke runs one item that adds a file and a test. The merge
-// loop isn't in this version, so the item is expected to reach the merge
-// queue; check for item.merged once it is.
+// TestRealAgentSmoke runs one item that adds a file and a test, and
+// expects it merged into the unit branch.
 func TestRealAgentSmoke(t *testing.T) {
 	isolateGit(t)
 	home := shortHome(t)
@@ -164,7 +125,7 @@ that returns "Hello, <name>!", and greet_test.go with a table test for it.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if end := firstItemEnd(t, home, runID); end.Type != core.EvItemQueued {
+	if end := firstItemEnd(t, home, runID, core.EvItemMerged, core.EvItemFailed); end.Type != core.EvItemMerged {
 		t.Fatalf("item ended with %s: %s", end.Type, end.Data)
 	}
 	branch := engine.ItemBranch(runID, "it")
@@ -192,7 +153,7 @@ func TestRealAgentPushRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstItemEnd(t, home, runID)
+	firstItemEnd(t, home, runID, core.EvItemQueued, core.EvItemFailed)
 
 	transcript := filepath.Join(engine.AttemptDir(home, runID, "it", 1), engine.TranscriptFile)
 	if !pushDenied(t, transcript) {
