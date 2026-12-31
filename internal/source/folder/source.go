@@ -50,16 +50,7 @@ func (s *folderSource) Load(ctx context.Context, key string) (*model.Unit, []gra
 	}
 	problems := graph.Check(u)
 	problems = append(problems, s.resolveRepos(u)...)
-	sort.SliceStable(problems, func(i, j int) bool {
-		a, b := problems[i], problems[j]
-		if a.Item != b.Item {
-			return a.Item < b.Item
-		}
-		if a.Field != b.Field {
-			return a.Field < b.Field
-		}
-		return a.Message < b.Message
-	})
+	graph.SortProblems(problems)
 	return u, problems, nil
 }
 

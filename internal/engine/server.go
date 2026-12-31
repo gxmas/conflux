@@ -3,9 +3,10 @@
 // state. See docs/design/AUTOMATE-WORK-LOCAL-DESIGN.md, sections "1." and
 // "3.".
 //
-// This version holds the lock, restores the state of every run from disk
-// and answers "ping" on the socket. Later commands register a handler with
-// Handle.
+// This version holds the lock, restores the state of every run from disk,
+// answers "ping" on the socket, and starts runs ("start", in start.go and
+// runloop.go) up to the merge queue. Later commands register a handler
+// with Handle.
 package engine
 
 import (
@@ -67,6 +68,8 @@ type Engine struct {
 	// Open to the function that appends through the run's open log.
 	AppendEvent AppendFunc
 	watch       watchState
+
+	loop *runLoop // runs started by this process (start.go, runloop.go)
 }
 
 // New returns an engine for the Conflux home, logging to logw. It answers
@@ -84,6 +87,7 @@ func New(home string, logw io.Writer) *Engine {
 	e.Handle(rpc.CmdPing, func(context.Context, json.RawMessage) (any, error) {
 		return rpc.PingData{PID: os.Getpid()}, nil
 	})
+	e.initRuns()
 	return e
 }
 
@@ -236,9 +240,12 @@ func (e *Engine) ListenAndServe(ctx context.Context) error {
 	return e.Serve(ctx)
 }
 
-// Close stops listening, removes the socket and releases the lock. The
-// socket goes first, so a new engine never loses its socket to us.
+// Close stops the agent sessions of the runs it started (their results
+// are not recorded), stops listening, removes the socket and releases the
+// lock. The socket goes first, so a new engine never loses its socket to
+// us.
 func (e *Engine) Close() {
+	e.loop.close()
 	e.stopWatches()
 	if e.ln != nil {
 		e.ln.Close()
