@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -13,6 +14,22 @@ import (
 	"github.com/gxmas/conflux/internal/eventlog"
 	"github.com/gxmas/conflux/internal/source/folder"
 )
+
+// testWait bounds how long a test waits for the watcher.
+const testWait = 5 * time.Second
+
+// watchedRuns returns the IDs of the runs whose unit folder is watched,
+// sorted.
+func (e *Engine) watchedRuns() []string {
+	e.watch.mu.Lock()
+	defer e.watch.mu.Unlock()
+	ids := make([]string, 0, len(e.watch.watches))
+	for id := range e.watch.watches {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -84,7 +101,7 @@ func sourceChanges(t *testing.T, home, runID string) [][]string {
 
 func waitChanges(t *testing.T, home, runID string, n int) [][]string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for {
 		got := sourceChanges(t, home, runID)
 		if len(got) >= n {
@@ -197,7 +214,7 @@ func TestAppendEventHook(t *testing.T) {
 		if !reflect.DeepEqual(items, []string{"a"}) {
 			t.Errorf("items = %v", items)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("AppendEvent not called")
 	}
 	if n := len(sourceChanges(t, home, runID)); n != 0 {

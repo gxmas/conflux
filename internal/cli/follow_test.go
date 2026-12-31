@@ -17,6 +17,9 @@ import (
 	"github.com/gxmas/conflux/internal/model"
 )
 
+// testWait bounds how long a test waits for a background command.
+const testWait = 5 * time.Second
+
 // syncBuffer is a bytes.Buffer safe to read while a command writes to it.
 type syncBuffer struct {
 	mu sync.Mutex
@@ -52,7 +55,7 @@ func runInterruptible(t *testing.T, args []string) (stdout, stderr *syncBuffer, 
 			cancel()
 			select {
 			case code = <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(testWait):
 				t.Fatal("command did not stop")
 			}
 			interruptContext = old
@@ -65,7 +68,7 @@ func runInterruptible(t *testing.T, args []string) (stdout, stderr *syncBuffer, 
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

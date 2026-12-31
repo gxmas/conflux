@@ -113,22 +113,20 @@ func (e *Engine) watchUnit(runID, unitFolder string) {
 				}
 				return
 			}
-			if last != nil && slices.Equal(items, *last) {
-				return
-			}
-			if last == nil && len(items) == 0 {
+			if slices.Equal(items, last) {
 				return
 			}
 			if err := e.appendEvent(runID, core.EvSourceChanged, core.SourceChangedData{Items: items}); err != nil {
 				e.log.Printf("run %s: write %s: %v", runID, core.EvSourceChanged, err)
 				return
 			}
-			last = &items
+			last = items
 		}
 		// Edits made while the engine was down.
 		check()
 
-		timer := time.NewTimer(time.Hour)
+		// A stopped timer: the first file event arms it.
+		timer := time.NewTimer(watchDebounce)
 		timer.Stop()
 		for {
 			select {
@@ -181,28 +179,16 @@ func (e *Engine) stopWatches() {
 	}
 }
 
-// watchedRuns returns the IDs of the runs whose unit folder is watched,
-// sorted.
-func (e *Engine) watchedRuns() []string {
-	e.watch.mu.Lock()
-	defer e.watch.mu.Unlock()
-	ids := make([]string, 0, len(e.watch.watches))
-	for id := range e.watch.watches {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
-}
-
 // readWatchBaseline reads the spec hashes of run.started and the items of
-// the last source.changed (nil when there is none) from the run's log.
-func readWatchBaseline(runDir string) (map[string]string, *[]string, error) {
+// the last source.changed from the run's log. With no source.changed the
+// items are empty: the folder is taken to match run.started.
+func readWatchBaseline(runDir string) (map[string]string, []string, error) {
 	events, err := eventlog.ReadAll(filepath.Join(runDir, core.EventsFile))
 	if err != nil {
 		return nil, nil, err
 	}
 	var started map[string]string
-	var last *[]string
+	last := []string{}
 	for _, ev := range events {
 		switch ev.Type {
 		case core.EvRunStarted:
@@ -214,11 +200,7 @@ func readWatchBaseline(runDir string) (map[string]string, *[]string, error) {
 		case core.EvSourceChanged:
 			var d core.SourceChangedData
 			if json.Unmarshal(ev.Data, &d) == nil {
-				items := d.Items
-				if items == nil {
-					items = []string{}
-				}
-				last = &items
+				last = d.Items
 			}
 		}
 	}

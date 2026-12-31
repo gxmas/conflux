@@ -16,9 +16,19 @@ import (
 	"github.com/gxmas/conflux/internal/engine"
 )
 
-// TranscriptFile is the name of an attempt's transcript, in
-// runs/<run>/items/<item>/attempt-<n>/.
-const TranscriptFile = "transcript.jsonl"
+// Layout of an item's attempts inside a run directory:
+// items/<item>/attempt-<n>/transcript.jsonl.
+const (
+	itemsDir       = "items"
+	attemptPrefix  = "attempt-"
+	TranscriptFile = "transcript.jsonl"
+)
+
+// Longest result and tool argument watch prints before cutting with "...".
+const (
+	maxResultLen  = 500
+	maxToolArgLen = 300
+)
 
 // watchPoll is how often watch looks for new transcript lines and attempts.
 var watchPoll = 100 * time.Millisecond
@@ -48,7 +58,7 @@ func runWatch(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
 
-	itemDir := filepath.Join(runDir, "items", item)
+	itemDir := filepath.Join(runDir, itemsDir, item)
 	attempt := 0
 	var offset int64
 	var partial []byte
@@ -63,7 +73,7 @@ func runWatch(args []string, stdout, stderr io.Writer) int {
 			waiting = true
 		}
 		if attempt > 0 {
-			path := filepath.Join(itemDir, "attempt-"+strconv.Itoa(attempt), TranscriptFile)
+			path := filepath.Join(itemDir, attemptPrefix+strconv.Itoa(attempt), TranscriptFile)
 			data, err := readFrom(path, offset)
 			if err != nil {
 				fmt.Fprintf(stderr, "conflux: %v\n", err)
@@ -99,7 +109,7 @@ func latestAttempt(itemDir string) int {
 	}
 	best := 0
 	for _, e := range entries {
-		s, ok := strings.CutPrefix(e.Name(), "attempt-")
+		s, ok := strings.CutPrefix(e.Name(), attemptPrefix)
 		if !ok || !e.IsDir() {
 			continue
 		}
@@ -192,7 +202,7 @@ func transcriptLines(raw []byte) []string {
 	case l.Type == "result":
 		s := "-- result: " + l.Subtype
 		if r := strings.TrimSpace(l.Result); r != "" {
-			s += ": " + shortenLine(r, 500)
+			s += ": " + shortenLine(r, maxResultLen)
 		}
 		return []string{s}
 	case l.Type == "conflux_stderr":
@@ -222,7 +232,7 @@ func toolLine(name string, input json.RawMessage) string {
 	json.Unmarshal(input, &in)
 	for _, k := range []string{"command", "file_path", "path", "pattern", "url", "description"} {
 		if v, ok := in[k].(string); ok && v != "" {
-			return name + ": " + shortenLine(v, 300)
+			return name + ": " + shortenLine(v, maxToolArgLen)
 		}
 	}
 	return name
