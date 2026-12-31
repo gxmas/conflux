@@ -1,0 +1,33 @@
+# Linux test image for `make test-linux`: a Go image plus git >= 2.38.
+# The tests create temporary git repos and worktrees, so they need a recent git.
+# GO_IMAGE can point at a mirror of the golang image (make test-linux GO_IMAGE=...).
+ARG GO_IMAGE=golang:1.27
+FROM ${GO_IMAGE}
+
+# Install git if the base image lacks it, then require git >= 2.38.
+RUN if ! command -v git >/dev/null 2>&1; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends git ca-certificates \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi \
+    && v="$(git --version | awk '{print $3}')" \
+    && major="${v%%.*}" && rest="${v#*.}" && minor="${rest%%.*}" \
+    && if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 38 ]; }; then \
+        echo "git $v is older than 2.38" >&2; exit 1; \
+    fi
+
+# Run as a non-root user: git refuses repos owned by another user, and the
+# tests should not depend on root privileges.
+RUN useradd --create-home tester \
+    && mkdir -p /src \
+    && chown tester:tester /src
+USER tester
+ENV GOCACHE=/home/tester/.cache/go-build \
+    GOPATH=/home/tester/go \
+    GOTOOLCHAIN=local
+WORKDIR /src
+COPY --chown=tester:tester go.mod go.sum ./
+RUN go mod download
+COPY --chown=tester:tester . .
+
+CMD ["go", "test", "./..."]

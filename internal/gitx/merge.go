@@ -149,7 +149,9 @@ func ResetHard(worktree, commit string) error {
 	if err := checkArg("commit", commit); err != nil {
 		return err
 	}
-	if _, err := run(worktree, "reset", "--quiet", "--hard", "--end-of-options", commit, "--"); err != nil {
+	// No --end-of-options here: git 2.43 rejects it in reset. checkArg
+	// already refuses a leading '-', and "--" marks commit as a revision.
+	if _, err := run(worktree, "reset", "--quiet", "--hard", commit, "--"); err != nil {
 		return fmt.Errorf("gitx: reset %q to %s: %w", worktree, commit, err)
 	}
 	return nil
