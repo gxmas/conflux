@@ -46,12 +46,17 @@ type unitWatch struct {
 	done   chan struct{}
 }
 
-// appendEvent writes an event for run runID through AppendEvent, or, when
-// that is not set, by opening the run's log for this one append. The
-// fallback is only safe while nothing else holds the log open.
+// appendEvent writes an event for run runID through AppendEvent when it is
+// set. Otherwise a run this process started is written through its open
+// log (RecordEvent), and any other run by opening its log for this one
+// append, which is safe because no other writer holds that log open.
 func (e *Engine) appendEvent(runID, typ string, data any) error {
 	if e.AppendEvent != nil {
 		return e.AppendEvent(runID, typ, "", "", data)
+	}
+	err := e.RecordEvent(runID, typ, "", data)
+	if !errors.Is(err, ErrRunNotActive) {
+		return err
 	}
 	e.watch.appMu.Lock()
 	defer e.watch.appMu.Unlock()
@@ -68,8 +73,7 @@ func (e *Engine) appendEvent(runID, typ string, data any) error {
 
 // watchUnit starts watching the unit folder of run runID, if it isn't
 // watched already. It is called for each unfinished run restored at Open
-// and must be called by the code that starts a run, after run.started is
-// written. The watch ends at Close or unwatchUnit. Problems (no spec
+// and by Start once run.started is written. The watch ends at Close or unwatchUnit. Problems (no spec
 // hashes in run.started, a missing folder) are logged and the run is not
 // watched.
 func (e *Engine) watchUnit(runID, unitFolder string) {

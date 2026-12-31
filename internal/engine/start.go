@@ -211,6 +211,7 @@ func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 		log.Close()
 		return "", err
 	}
+	e.watchUnit(runID, u.Key)
 	e.log.Printf("run %s started for %s", runID, u.Key)
 	return runID, nil
 }

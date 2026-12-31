@@ -380,3 +380,48 @@ func TestRecordEvent(t *testing.T) {
 		t.Fatalf("last event %s", last.Type)
 	}
 }
+
+// TestStartWatchesUnitFolder: a run started by this process watches its
+// unit folder, and source.changed goes through the run's open log, so the
+// log stays readable and later events still append after it.
+func TestStartWatchesUnitFolder(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	repo := newRepo(t, true)
+	unit := newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app"})
+	e := startEngine(t, home, map[string][]fake.Action{"a/1": {{Sleep: longSleep}}})
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemFile := filepath.Join(unit, "items", "a.md")
+	doc, err := os.ReadFile(itemFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(itemFile, append(doc, "Edited.\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(engine.RunDir(home, runID), core.EventsFile)
+	deadline := time.Now().Add(waitTimeout)
+	for {
+		st, err := engine.ReadStatus(home, runID)
+		if err == nil && len(st.Runs) == 1 && reflect.DeepEqual(st.Runs[0].SourceChanged, []string{"a"}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no source.changed [a] (status %+v, err %v)", st, err)
+		}
+		time.Sleep(pollInterval)
+	}
+	if err := e.RecordEvent(runID, core.EvUnitPaused, "", core.UnitPausedData{}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := eventlog.ReadAll(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; last.Type != core.EvUnitPaused {
+		t.Fatalf("last event %s", last.Type)
+	}
+}

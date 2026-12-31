@@ -240,13 +240,14 @@ func (e *Engine) ListenAndServe(ctx context.Context) error {
 	return e.Serve(ctx)
 }
 
-// Close stops the agent sessions of the runs it started (their results
-// are not recorded), stops listening, removes the socket and releases the
+// Close stops the unit folder watchers, then the agent sessions of the
+// runs it started (their results are not recorded), stops listening, removes the socket and releases the
 // lock. The socket goes first, so a new engine never loses its socket to
 // us.
 func (e *Engine) Close() {
-	e.loop.close()
+	// Watchers first: they write through the run loop's open logs.
 	e.stopWatches()
+	e.loop.close()
 	if e.ln != nil {
 		e.ln.Close()
 		os.Remove(rpc.SocketPath(e.home))
