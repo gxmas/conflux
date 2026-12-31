@@ -192,3 +192,37 @@ func TestMergeConflictFailsItem(t *testing.T) {
 		t.Errorf("worktree of the failed item: %v", err)
 	}
 }
+
+// TestMergeNoChangeItem: an item that finishes with --no-change is merged
+// at the unit branch tip with no merge commit, and the run completes.
+func TestMergeNoChangeItem(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	repo := newRepo(t, true)
+	unit := newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app"})
+	startEngine(t, home, map[string][]fake.Action{"a/1": {
+		{Write: map[string]string{"report.md": itemReport}},
+		{Agent: []string{"done", "--no-change", "--reason", "already done", "--report", "report.md"}},
+	}})
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := waitEvent(t, home, runID, core.EvUnitComplete)
+	base := gitT(t, repo, "rev-parse", "main")
+	for _, ev := range events {
+		if ev.Type != core.EvItemMerged {
+			continue
+		}
+		var d core.ItemMergedData
+		if err := json.Unmarshal(ev.Data, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Commit != base {
+			t.Errorf("item.merged commit %s, want the base %s", d.Commit, base)
+		}
+	}
+	if tip := gitT(t, repo, "rev-parse", "refs/heads/conflux/demo"); tip != base {
+		t.Errorf("unit branch at %s, want the base %s", tip, base)
+	}
+}

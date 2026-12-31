@@ -138,8 +138,9 @@ func (l *runLoop) merge(j mergeJob) {
 // mergeItem merges j's item on the unit branch tip in the integrator's
 // worktree, records merge.candidate and moves the unit branch to the merge
 // commit. When the branch moved meanwhile, it starts again on the new tip.
-// It returns the event that ends the merge: item.merged, or item.failed for
-// a conflict or a git failure. An error means nothing more is to be
+// It returns the event that ends the merge: item.merged (at the tip itself
+// when the item's branch adds nothing), or item.failed for a conflict or a
+// git failure. An error means nothing more is to be
 // recorded (the engine is stopping).
 func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 	repo := j.r.unit.Repos[j.repo]
@@ -165,6 +166,11 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 			return failed(ConflictReason)
 		}
 		res, err := gitx.MergeNoFF(integ, j.branch, mergeMessage(j.r.unit.Items[j.item]))
+		if errors.Is(err, gitx.ErrUpToDate) {
+			// An item finished with --no-change: its branch adds nothing,
+			// so it is merged at the tip with no merge commit.
+			return core.EvItemMerged, core.ItemMergedData{Commit: tip}, nil
+		}
 		if err != nil {
 			return failed("merge: " + err.Error())
 		}
