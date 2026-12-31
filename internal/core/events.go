@@ -1,0 +1,143 @@
+package core
+
+// Event types written to a run's event log. The payload of each type is the
+// struct named in its comment.
+const (
+	EvRunStarted        = "run.started"         // RunStartedData
+	EvItemStarted       = "item.started"        // ItemStartedData
+	EvItemFinished      = "item.finished"       // ItemFinishedData
+	EvItemFailed        = "item.failed"         // ItemFailedData
+	EvItemAsked         = "item.asked"          // ItemAskedData
+	EvVerifyStarted     = "verify.started"      // no payload
+	EvVerifyPassed      = "verify.passed"       // no payload
+	EvVerifyFailed      = "verify.failed"       // VerifyFailedData
+	EvItemQueued        = "item.queued"         // no payload
+	EvBatchStarted      = "batch.started"       // BatchStartedData
+	EvMergeCandidate    = "merge.candidate"     // MergeCandidateData
+	EvItemMerged        = "item.merged"         // ItemMergedData
+	EvItemRework        = "item.rework"         // ItemReworkData
+	EvQuestionAsked     = "question.asked"      // QuestionAskedData
+	EvQuestionAnswered  = "question.answered"   // QuestionAnsweredData
+	EvItemDropped       = "item.dropped"        // no payload
+	EvUnitPaused        = "unit.paused"         // UnitPausedData
+	EvUnitResumed       = "unit.resumed"        // no payload
+	EvUnitCancelled     = "unit.cancelled"      // no payload
+	EvFinalCheckStarted = "final_check.started" // no payload
+	EvFinalCheckPassed  = "final_check.passed"  // no payload
+	EvFinalCheckFailed  = "final_check.failed"  // FinalCheckFailedData
+	EvUnitComplete      = "unit.complete"       // no payload
+)
+
+// Answers with a fixed meaning in question.answered.
+//
+// For a question about an item that is waiting: AnswerRetry sends it back to
+// ready for a new attempt, AnswerDrop drops it, and any other answer returns
+// it to the state it remembered (an item that was running goes to ready, so
+// it gets a slot again before its session resumes).
+//
+// For a question about the dependents of a dropped item: AnswerDrop drops
+// them too, AnswerRunWithout lets them run without it.
+const (
+	AnswerRetry      = "retry"
+	AnswerDrop       = "drop"
+	AnswerRunWithout = "run_without"
+)
+
+// RunStartedData is the payload of run.started.
+type RunStartedData struct {
+	Unit          string            `json:"unit"`
+	SpecHashes    map[string]string `json:"spec_hashes,omitempty"`    // item ID -> spec hash
+	ProfileHashes map[string]string `json:"profile_hashes,omitempty"` // repo -> profile hash
+	BaseCommits   map[string]string `json:"base_commits,omitempty"`   // repo -> commit
+}
+
+// Snapshot is a read-only worktree of another repo, pinned at a commit.
+type Snapshot struct {
+	Repo   string `json:"repo"`
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+}
+
+// ItemStartedData is the payload of item.started. Attempt is 1 for the first
+// attempt. Starting a running item again with the same attempt is a restart
+// of an interrupted attempt (after a crash or "pause now").
+type ItemStartedData struct {
+	Attempt    int        `json:"attempt"`
+	Worktree   string     `json:"worktree"`
+	Branch     string     `json:"branch"`
+	BaseCommit string     `json:"base_commit"`
+	Snapshots  []Snapshot `json:"snapshots,omitempty"`
+}
+
+// ItemFinishedData is the payload of item.finished.
+type ItemFinishedData struct {
+	Commit string `json:"commit"`
+}
+
+// ItemFailedData is the payload of item.failed. Output is a path to the saved
+// output, not the output itself.
+type ItemFailedData struct {
+	Reason string `json:"reason"`
+	Output string `json:"output,omitempty"`
+}
+
+// ItemAskedData is the payload of item.asked: the item's agent asked a question.
+type ItemAskedData struct {
+	QuestionID string `json:"question_id"`
+}
+
+// VerifyFailedData is the payload of verify.failed.
+type VerifyFailedData struct {
+	Findings string `json:"findings"`
+}
+
+// BatchStartedData is the payload of batch.started.
+type BatchStartedData struct {
+	Repo  string   `json:"repo"`
+	Items []string `json:"items"`
+}
+
+// MergeCandidateData is the payload of merge.candidate.
+type MergeCandidateData struct {
+	Repo   string   `json:"repo"`
+	Commit string   `json:"commit"`
+	Items  []string `json:"items"`
+}
+
+// ItemMergedData is the payload of item.merged.
+type ItemMergedData struct {
+	Commit string `json:"commit"`
+}
+
+// ItemReworkData is the payload of item.rework.
+type ItemReworkData struct {
+	Notes string `json:"notes"`
+}
+
+// QuestionAskedData is the payload of question.asked. Item is empty for a
+// question about the whole unit.
+type QuestionAskedData struct {
+	ID             string   `json:"id"`
+	Item           string   `json:"item,omitempty"`
+	Text           string   `json:"text"`
+	Options        []string `json:"options,omitempty"`
+	Recommendation string   `json:"recommendation,omitempty"`
+	Tried          string   `json:"tried,omitempty"`
+}
+
+// QuestionAnsweredData is the payload of question.answered.
+type QuestionAnsweredData struct {
+	ID      string `json:"id"`
+	Answer  string `json:"answer"`
+	Channel string `json:"channel"`
+}
+
+// UnitPausedData is the payload of unit.paused.
+type UnitPausedData struct {
+	Now bool `json:"now"`
+}
+
+// FinalCheckFailedData is the payload of final_check.failed.
+type FinalCheckFailedData struct {
+	Output string `json:"output"`
+}
