@@ -17,10 +17,10 @@ Each PR below is a self-contained prompt to paste into a fresh coding-agent
 session, in dependency order. The "Shared context" paragraph applies to
 every PR; paste it together with the PR prompt.
 
-**Inferred, not settled in the design** (correct before starting): that
-`conflux-run` talks to the engine socket, unlike
-`conflux-agent` (the future sandbox must allow that socket); and the new
-profile fields `test_paths` and `failed_tests_regex` (PR 32).
+**Settled 2026-12-30** (both were inferred, then accepted): `conflux-run`
+talks to the engine socket, unlike `conflux-agent` (the future sandbox must
+allow that socket); and PR 32 adds the profile fields `test_paths` and
+`failed_tests_regex`.
 
 ## Dependency map
 

@@ -135,10 +135,10 @@ Each sub-issue is one pull request. The "blocked by" links between sub-issues fo
 - **Vertical increments:** PRs 20 to 43 each add one capability on top of the skeleton.
 - **Suggested order:** take PRs 25, 26 and 27 right after PR 19, so a real agent runs inside the loop early. Their blocking issues allow it.
 
-## Open points to confirm before starting
+## Settled before starting (accepted 2026-12-30)
 
-- `conflux-run` talks to the engine socket to get a heavy-step slot (unlike `conflux-agent`), so the future OS sandbox must allow that socket.
-- PR 32 adds two repo profile fields, `test_paths` and `failed_tests_regex`.
+- `conflux-run` asks the engine for a heavy-step slot over the engine socket (unlike `conflux-agent`), so merge tests keep priority over agent runs. The future OS sandbox must allow that socket.
+- PR 32 adds two repo profile fields, `test_paths` and `failed_tests_regex`. When either is missing, the engine reruns the full suite.
 
 ## Context for every sub-issue
 
