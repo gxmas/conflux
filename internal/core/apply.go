@@ -57,6 +57,7 @@ func apply(s *RunState, e eventlog.Event) error {
 		st.Attempt = d.Attempt
 		st.Worktree, st.Branch, st.BaseCommit = d.Worktree, d.Branch, d.BaseCommit
 		st.Commit = ""
+		st.Resume = false
 		return nil
 
 	case EvItemFinished:
@@ -378,13 +379,16 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 				s.drop(q.Item)
 			case AnswerRetry:
 				st.State = ItemReady
+				st.Resume = false
 			default:
 				st.State = st.ReturnTo
 				switch st.State {
 				case ItemRunning:
 					// The session ended when the item began waiting; it
-					// needs a slot again before it resumes.
+					// needs a slot again before it resumes, with the same
+					// attempt.
 					st.State = ItemReady
+					st.Resume = true
 				case ItemQueued:
 					repo := s.Unit.Items[q.Item].Repo
 					s.Queue[repo] = slices.Insert(slices.Clone(s.Queue[repo]), 0, q.Item)
@@ -403,6 +407,7 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 // merging item holds no slot, so it goes to ready and waits for one; a
 // merge failure also ends its part in its batch.
 func (s *RunState) sendBack(id string, st *ItemStatus) {
+	st.Resume = false
 	switch st.State {
 	case ItemRunning, ItemVerifying:
 		st.State = ItemRunning
@@ -425,6 +430,7 @@ func (s *RunState) drop(id string) {
 		s.leaveBatch(id)
 	}
 	st.State = ItemDropped
+	st.Resume = false
 	st.ReturnTo, st.QuestionID = "", ""
 }
 

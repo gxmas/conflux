@@ -68,6 +68,10 @@ type ItemStatus struct {
 	BaseCommit  string
 	Commit      string // from item.finished, then the merge commit from item.merged
 	QuestionID  string // while waiting: the open question
+	// Resume is true while a ready item waits for a slot to resume its
+	// attempt: it was running when it began waiting, and the answer sends
+	// it back. Its next item.started carries the same attempt.
+	Resume bool
 }
 
 // Question is a question for the human.

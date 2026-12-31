@@ -2,3 +2,5 @@
 /.run/
 # written by `go build ./...` while cmd/conflux is the only main package
 /conflux
+# failure files written by pgregory.net/rapid
+testdata/rapid/
