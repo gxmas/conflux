@@ -101,7 +101,7 @@ func TestItemAttemptPromptsPolicyAndEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitStates(t, home, runID, map[string]string{"a": "queued"})
+	waitStates(t, home, runID, map[string]string{"a": "merged"})
 
 	task := ad.task("a")
 	if task.Model != "item-model" {

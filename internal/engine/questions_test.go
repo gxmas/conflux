@@ -136,7 +136,7 @@ func TestAskWaitsAndAnswerStartsFreshSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitStates(t, home, runID, map[string]string{"a": "waiting", "b": "running", "c": "queued"})
+	waitStates(t, home, runID, map[string]string{"a": "waiting", "b": "running", "c": "merged"})
 
 	m := stub.nextMessage(t)
 	if m.Kind != notify.KindQuestion || m.RunID != runID || m.QuestionID != "Q-1" {
@@ -163,7 +163,7 @@ func TestAskWaitsAndAnswerStartsFreshSession(t *testing.T) {
 	if c := stub.nextClosed(t); c != runID+" Q-1" {
 		t.Errorf("Closed(%s)", c)
 	}
-	waitStates(t, home, runID, map[string]string{"a": "queued", "b": "running", "c": "queued"})
+	waitStates(t, home, runID, map[string]string{"a": "merged", "b": "running", "c": "merged"})
 
 	got := callAnswer(t, home, engine.AnswerArgs{RunID: runID, QuestionID: "Q-1", Answer: "1", Channel: "test"})
 	if got.Accepted || !strings.Contains(got.Reason, "already answered") {
@@ -180,7 +180,7 @@ func TestAskWaitsAndAnswerStartsFreshSession(t *testing.T) {
 		}
 	}
 	want := []string{core.EvItemStarted, core.EvItemAsked, core.EvQuestionAsked, core.EvQuestionAnswered,
-		core.EvItemStarted, core.EvItemFinished, core.EvItemQueued}
+		core.EvItemStarted, core.EvItemFinished, core.EvItemQueued, core.EvItemMerged}
 	if got := itemEvents(t, home, runID, "a"); !reflect.DeepEqual(got, want) {
 		t.Errorf("events of a: %v, want %v", got, want)
 	}
@@ -258,7 +258,7 @@ func TestAnswerResumesSession(t *testing.T) {
 	if err != nil || !got.Accepted {
 		t.Fatalf("Answer = %+v, %v", got, err)
 	}
-	waitStates(t, home, runID, map[string]string{"a": "queued"})
+	waitStates(t, home, runID, map[string]string{"a": "merged"})
 
 	tasks := ad.started()
 	if len(tasks) != 2 {
