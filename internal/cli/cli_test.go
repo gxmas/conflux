@@ -50,7 +50,7 @@ func TestUsageListsCommands(t *testing.T) {
 	if code := Run(nil, &stdout, &stderr); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
-	for _, name := range []string{"profile", "serve", "status", "version"} {
+	for _, name := range []string{"profile", "serve", "status", "version", "watch"} {
 		if !strings.Contains(stderr.String(), "  "+name+" ") {
 			t.Errorf("usage lacks %s:\n%s", name, stderr.String())
 		}

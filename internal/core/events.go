@@ -26,6 +26,7 @@ const (
 	EvFinalCheckPassed  = "final_check.passed"  // no payload
 	EvFinalCheckFailed  = "final_check.failed"  // FinalCheckFailedData
 	EvUnitComplete      = "unit.complete"       // no payload
+	EvSourceChanged     = "source.changed"      // SourceChangedData
 )
 
 // Answers with a fixed meaning in question.answered.
@@ -142,4 +143,14 @@ type UnitPausedData struct {
 // FinalCheckFailedData is the payload of final_check.failed.
 type FinalCheckFailedData struct {
 	Output string `json:"output"`
+}
+
+// SourceChangedData is the payload of source.changed: the unit's source no
+// longer matches the spec hashes recorded in run.started. Items lists every
+// item whose spec differs, was added or was removed, sorted; the latest
+// event replaces earlier ones, and an empty list means the source matches
+// again. Changes are not applied to a running unit in this version, so
+// Apply ignores this event and status only shows a warning.
+type SourceChangedData struct {
+	Items []string `json:"items"`
 }

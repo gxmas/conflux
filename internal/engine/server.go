@@ -61,6 +61,12 @@ type Engine struct {
 
 	lock *os.File
 	ln   net.Listener
+
+	// AppendEvent, when set, is how the engine writes events it makes
+	// outside the run loop (source.changed) to a run's log. Set it before
+	// Open to the function that appends through the run's open log.
+	AppendEvent AppendFunc
+	watch       watchState
 }
 
 // New returns an engine for the Conflux home, logging to logw. It answers
@@ -204,6 +210,9 @@ func (e *Engine) restoreRuns() {
 		e.mu.Lock()
 		e.runs[id] = s
 		e.mu.Unlock()
+		if st := s.UnitState(); st != core.UnitComplete && st != core.UnitCancelled && u.Key != "" {
+			e.watchUnit(id, u.Key)
+		}
 	}
 }
 
@@ -230,6 +239,7 @@ func (e *Engine) ListenAndServe(ctx context.Context) error {
 // Close stops listening, removes the socket and releases the lock. The
 // socket goes first, so a new engine never loses its socket to us.
 func (e *Engine) Close() {
+	e.stopWatches()
 	if e.ln != nil {
 		e.ln.Close()
 		os.Remove(rpc.SocketPath(e.home))
