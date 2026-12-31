@@ -43,6 +43,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintf(stdout, "conflux %s\n", version)
 		return 0
+	case "profile":
+		return runProfile(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "conflux: unknown command %q\n", args[0])
 		usage(stderr)
@@ -54,5 +56,6 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: conflux <command>")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "commands:")
+	fmt.Fprintln(w, "  profile   draft a repo profile (profile init <repo-dir>)")
 	fmt.Fprintln(w, "  version   print the version")
 }
