@@ -350,7 +350,11 @@ func (s *RunState) ask(d QuestionAskedData) error {
 	return nil
 }
 
-func (s *RunState) answer(d QuestionAnsweredData) error {
+// CheckAnswer returns the error Apply would give for question.answered
+// with d, or nil when Apply would accept it: the question must exist and be
+// open, and a question about the dependents of a dropped item takes only
+// AnswerDrop or AnswerRunWithout.
+func (s *RunState) CheckAnswer(d QuestionAnsweredData) error {
 	q, ok := s.Questions[d.ID]
 	if !ok {
 		return fmt.Errorf("unknown question %q", d.ID)
@@ -358,6 +362,17 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 	if q.Answered {
 		return fmt.Errorf("question %q already answered", d.ID)
 	}
+	if q.Dependents && d.Answer != AnswerDrop && d.Answer != AnswerRunWithout {
+		return fmt.Errorf("question %q: answer must be %q or %q", d.ID, AnswerDrop, AnswerRunWithout)
+	}
+	return nil
+}
+
+func (s *RunState) answer(d QuestionAnsweredData) error {
+	if err := s.CheckAnswer(d); err != nil {
+		return err
+	}
+	q := s.Questions[d.ID]
 	if q.Dependents {
 		switch d.Answer {
 		case AnswerDrop:
@@ -368,8 +383,6 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 			}
 		case AnswerRunWithout:
 			s.Waived[q.Item] = true
-		default:
-			return fmt.Errorf("question %q: answer must be %q or %q", d.ID, AnswerDrop, AnswerRunWithout)
 		}
 	} else if q.Item != "" {
 		st := s.Items[q.Item]

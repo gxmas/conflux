@@ -97,8 +97,8 @@ func TestServePingAndSecondEngineRefused(t *testing.T) {
 	if ping.PID != os.Getpid() {
 		t.Errorf("ping pid = %d, want %d", ping.PID, os.Getpid())
 	}
-	if err := c.Call(rpc.CmdAnswer, nil, nil); err == nil || !strings.Contains(err.Error(), "not available") {
-		t.Errorf("answer: err = %v", err)
+	if err := c.Call(rpc.CmdExportProposed, nil, nil); err == nil || !strings.Contains(err.Error(), "not available") {
+		t.Errorf("export-proposed: err = %v", err)
 	}
 	if err := c.Call("bogus", nil, nil); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Errorf("bogus: err = %v", err)

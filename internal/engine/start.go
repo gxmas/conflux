@@ -53,10 +53,12 @@ const (
 // DefaultAgent is the adapter used when the config names none.
 const DefaultAgent = claude.Name
 
-// initRuns sets up the run loop and the "start" command. New calls it.
+// initRuns sets up the run loop and the "start" and "answer" commands.
+// New calls it.
 func (e *Engine) initRuns() {
 	e.loop = newRunLoop(e)
 	e.Handle(rpc.CmdStart, e.handleStart)
+	e.Handle(rpc.CmdAnswer, e.handleAnswer)
 }
 
 // RegisterAdapter makes adapter a available under name; config.Agent picks

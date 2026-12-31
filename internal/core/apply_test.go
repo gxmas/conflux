@@ -656,3 +656,33 @@ func TestApplyIsDeterministic(t *testing.T) {
 		t.Fatalf("two replays differ:\n%s\n%s", a, b)
 	}
 }
+
+// TestCheckAnswerMatchesApply: CheckAnswer refuses exactly the answers
+// Apply refuses.
+func TestCheckAnswerMatchesApply(t *testing.T) {
+	dependents := one(ev(EvItemDropped, "a", nil), asked("Q-1", "a"))
+	tests := []struct {
+		name    string
+		prelude []eventlog.Event
+		answer  QuestionAnsweredData
+		ok      bool
+	}{
+		{"open question", one(asked("Q-1", "")), QuestionAnsweredData{ID: "Q-1", Answer: "go"}, true},
+		{"unknown question", nil, QuestionAnsweredData{ID: "Q-9", Answer: "go"}, false},
+		{"second answer", one(asked("Q-1", ""), answered("Q-1", "a")), QuestionAnsweredData{ID: "Q-1", Answer: "b"}, false},
+		{"dependents: drop", dependents, QuestionAnsweredData{ID: "Q-1", Answer: AnswerDrop}, true},
+		{"dependents: run without", dependents, QuestionAnsweredData{ID: "Q-1", Answer: AnswerRunWithout}, true},
+		{"dependents: other answer", dependents, QuestionAnsweredData{ID: "Q-1", Answer: "maybe"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := run(t, tt.prelude)
+			if err := s.CheckAnswer(tt.answer); (err == nil) != tt.ok {
+				t.Fatalf("CheckAnswer = %v, want ok %v", err, tt.ok)
+			}
+			if err := Apply(s, ev(EvQuestionAnswered, "", tt.answer)); (err == nil) != tt.ok {
+				t.Fatalf("Apply = %v, want ok %v", err, tt.ok)
+			}
+		})
+	}
+}
