@@ -2,13 +2,13 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/gxmas/conflux/internal/agentcli"
+	"github.com/gxmas/conflux/internal/cli"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -33,29 +33,9 @@ func dispatch(argv []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// run dispatches a subcommand and returns the process exit code.
+// run runs a conflux subcommand (see internal/cli) and returns the process
+// exit code.
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		usage(stderr)
-		return 2
-	}
-	switch args[0] {
-	case "version":
-		fmt.Fprintf(stdout, "conflux %s\n", version)
-		return 0
-	case "profile":
-		return runProfile(args[1:], stdout, stderr)
-	default:
-		fmt.Fprintf(stderr, "conflux: unknown command %q\n", args[0])
-		usage(stderr)
-		return 2
-	}
-}
-
-func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: conflux <command>")
-	fmt.Fprintln(w, "")
-	fmt.Fprintln(w, "commands:")
-	fmt.Fprintln(w, "  profile   draft a repo profile (profile init <repo-dir>)")
-	fmt.Fprintln(w, "  version   print the version")
+	cli.Version = version
+	return cli.Run(args, stdout, stderr)
 }
