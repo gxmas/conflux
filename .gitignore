@@ -1,0 +1,4 @@
+/bin/
+/.run/
+# written by `go build ./...` while cmd/conflux is the only main package
+/conflux
