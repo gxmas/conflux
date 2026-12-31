@@ -64,9 +64,12 @@ type decideAction struct {
 //   - running items never exceed Limits.Agents or a unit's max_agents;
 //   - Apply accepts every command (one batch per repo, no paused starts);
 //   - Decide is deterministic;
+//   - an item answered after asking while running resumes with the same
+//     attempt; every other start uses the next attempt;
 //
 // and that every simulation ends with each run complete, waiting or stuck.
 func TestDecideProperties(t *testing.T) {
+	resumes := 0
 	rapid.Check(t, func(t *rapid.T) {
 		nRuns := rapid.IntRange(1, 3).Draw(t, "runs")
 		lim := core.Limits{Agents: rapid.IntRange(1, 4).Draw(t, "agents"), Heavy: 1}
@@ -96,6 +99,15 @@ func TestDecideProperties(t *testing.T) {
 			for _, c := range cmds {
 				if si, ok := c.(core.StartItem); ok {
 					s := byID[si.RunID]
+					st := s.Items[si.Item]
+					want := st.Attempt + 1
+					if st.Resume {
+						want = st.Attempt
+						resumes++
+					}
+					if si.Attempt != want {
+						t.Fatalf("%s/%s started with attempt %d, want %d (resume %v)", si.RunID, si.Item, si.Attempt, want, st.Resume)
+					}
 					for _, dep := range s.Unit.Items[si.Item].DependsOn {
 						if st := s.Items[dep].State; st != core.ItemMerged && st != core.ItemDone {
 							t.Fatalf("%s/%s started with dependency %s %s", si.RunID, si.Item, dep, st)
@@ -150,6 +162,9 @@ func TestDecideProperties(t *testing.T) {
 			}
 		}
 	})
+	if resumes == 0 {
+		t.Errorf("no simulation resumed an item after an answer")
+	}
 }
 
 // decidePossible lists the outside events that can happen next. Failures
@@ -202,6 +217,9 @@ func decidePossible(t *rapid.T, runs []*core.RunState, failures map[string]int, 
 				if q := st.QuestionID; !keepOpen[q] {
 					acts = append(acts, decideAction{"answer " + key, func() {
 						decideApply(t, s, decideEvent(core.EvQuestionAnswered, "", core.QuestionAnsweredData{ID: q, Answer: "go on", Channel: "cli"}))
+					}})
+					acts = append(acts, decideAction{"retry " + key, func() {
+						decideApply(t, s, decideEvent(core.EvQuestionAnswered, "", core.QuestionAnsweredData{ID: q, Answer: core.AnswerRetry, Channel: "cli"}))
 					}})
 				}
 			}

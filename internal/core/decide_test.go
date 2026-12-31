@@ -339,3 +339,48 @@ func TestDecideDoesNotChangeRuns(t *testing.T) {
 		t.Fatalf("Decide changed the run: %s -> %s", before, after)
 	}
 }
+
+func TestDecideResumeAfterAnswer(t *testing.T) {
+	u := decideUnit(decideItem("a", "r"))
+	s := core.NewRun("run", u)
+	runs := map[string]*core.RunState{"run": s}
+	lim := core.Limits{Agents: 1}
+	ask := func(q string) {
+		decideApply(t, s,
+			decideEvent(core.EvItemAsked, "a", core.ItemAskedData{QuestionID: q}),
+			decideEvent(core.EvQuestionAsked, "", core.QuestionAskedData{ID: q, Item: "a", Text: "?"}))
+	}
+	answer := func(q, a string) {
+		decideApply(t, s, decideEvent(core.EvQuestionAnswered, "", core.QuestionAnsweredData{ID: q, Answer: a, Channel: "cli"}))
+	}
+	next := func() core.StartItem {
+		t.Helper()
+		got := core.Decide([]*core.RunState{s}, lim, core.Usage{Agents: decideRunning(s)})
+		if len(got) != 1 {
+			t.Fatalf("Decide = %v, want one StartItem", got)
+		}
+		return got[0].(core.StartItem)
+	}
+
+	decideExec(t, runs, next())
+	ask("q1")
+	answer("q1", "use the cache")
+	if !s.Items["a"].Resume {
+		t.Fatalf("answered item not marked to resume")
+	}
+	c := next()
+	if c.Attempt != 1 {
+		t.Fatalf("resume with attempt %d, want 1", c.Attempt)
+	}
+	decideExec(t, runs, c)
+	if st := s.Items["a"]; st.Resume || st.Interrupted != 0 || st.Attempt != 1 {
+		t.Fatalf("after resume: %+v", *st)
+	}
+
+	// Retry starts the next attempt.
+	ask("q2")
+	answer("q2", core.AnswerRetry)
+	if c := next(); c.Attempt != 2 || s.Items["a"].Resume {
+		t.Fatalf("after retry: %v, resume %v", c, s.Items["a"].Resume)
+	}
+}

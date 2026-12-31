@@ -21,8 +21,9 @@ type Usage struct {
 // Command is something Decide asks the engine to do next.
 type Command interface{ isCommand() }
 
-// StartItem starts an agent on Item. Attempt is the item's last attempt plus
-// one (1 for the first).
+// StartItem starts an agent on Item. Attempt is the item's last attempt
+// when it resumes after an answer (ItemStatus.Resume), else the last attempt
+// plus one (1 for the first).
 type StartItem struct {
 	RunID, Item string
 	Attempt     int
@@ -167,7 +168,11 @@ func decideStarts(s *RunState, free int) ([]Command, int) {
 			continue
 		}
 		started[id] = true
-		cmds = append(cmds, StartItem{RunID: s.RunID, Item: id, Attempt: s.Items[id].Attempt + 1})
+		attempt := s.Items[id].Attempt + 1
+		if s.Items[id].Resume {
+			attempt = s.Items[id].Attempt
+		}
+		cmds = append(cmds, StartItem{RunID: s.RunID, Item: id, Attempt: attempt})
 		running++
 		free--
 	}
