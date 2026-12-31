@@ -1,0 +1,256 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/gxmas/conflux/internal/config"
+	"github.com/gxmas/conflux/internal/core"
+	"github.com/gxmas/conflux/internal/gitx"
+	"github.com/gxmas/conflux/internal/model"
+)
+
+// Names of the integrator's worktree and of the run report.
+const (
+	// IntegratorDir is the integrator's worktree of a repo, next to the
+	// item worktrees: <worktrees>/<run>/<repo>/_integrator.
+	IntegratorDir = "_integrator"
+	// ReportFile, in a run's directory, is the unit report written when
+	// the run completes.
+	ReportFile = "report.md"
+)
+
+// ConflictReason is the item.failed reason of an item whose merge
+// conflicts with the unit branch.
+const ConflictReason = "conflict"
+
+// errNotRecorded is returned by recordLive when the engine is stopping or
+// the run is broken, so nothing more is recorded for the run.
+var errNotRecorded = errors.New("engine stopping or run broken: event not recorded")
+
+// integratorPath is the integrator's worktree of repo repoName in run
+// runID, under the same root as the run's item worktrees.
+func integratorPath(home string, cfg *config.Config, runID, repoName string, r model.RepoRef) string {
+	return worktreePath(home, cfg, runID, repoName, r, IntegratorDir)
+}
+
+// addIntegrators creates, for every repo of u, the integrator's worktree
+// with a detached HEAD at the repo's unit branch tip in tips.
+func addIntegrators(home string, cfg *config.Config, runID string, u *model.Unit, tips map[string]string) error {
+	for _, name := range repoNames(u) {
+		r := u.Repos[name]
+		path := integratorPath(home, cfg, runID, name, r)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return fmt.Errorf("repo %s: %w", name, err)
+		}
+		if err := (gitx.Repo{Dir: r.Path}).AddDetachedWorktree(path, tips[name]); err != nil {
+			return fmt.Errorf("repo %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// integrateLocked carries out a command of core.Decide other than
+// StartItem: StartMerge merges the first queued item of a repo (batches of
+// one). StartFinalCheck and CompleteRun both complete the run, as there is
+// no final check in this version. l.mu must be held.
+func (l *runLoop) integrateLocked(byID map[string]*activeRun, c core.Command) {
+	var runID string
+	var do func(*activeRun) error
+	switch c := c.(type) {
+	case core.StartMerge:
+		runID = c.RunID
+		do = func(r *activeRun) error { return l.startMergeLocked(r, c.Repo, c.Items[0]) }
+	case core.StartFinalCheck:
+		runID = c.RunID
+		do = l.completeRunLocked
+	case core.CompleteRun:
+		runID = c.RunID
+		do = l.completeRunLocked
+	default:
+		return
+	}
+	r := byID[runID]
+	if r == nil || r.broken {
+		return
+	}
+	if err := do(r); err != nil {
+		l.e.log.Printf("run %s: %v", r.id, err)
+	}
+}
+
+// mergeJob is one item to merge into its repo's unit branch.
+type mergeJob struct {
+	r                *activeRun
+	repo, item       string
+	branch, worktree string // the item's branch and worktree
+}
+
+// startMergeLocked records batch.started for item alone and merges it in
+// the background. l.mu must be held.
+func (l *runLoop) startMergeLocked(r *activeRun, repo, item string) error {
+	if err := r.record(core.EvBatchStarted, "", core.BatchStartedData{Repo: repo, Items: []string{item}}); err != nil {
+		return err
+	}
+	st := r.state.Items[item]
+	l.wg.Add(1)
+	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree})
+	return nil
+}
+
+// merge merges j's item, records item.merged or item.failed, schedules
+// again and, once merged, removes the item's worktree. Nothing is recorded
+// once the engine is stopping.
+func (l *runLoop) merge(j mergeJob) {
+	defer l.wg.Done()
+	typ, data, err := l.mergeItem(j)
+	if err != nil {
+		l.e.log.Printf("run %s: merge of %s stopped: %v", j.r.id, j.item, err)
+		return
+	}
+
+	l.mu.Lock()
+	if l.closed || j.r.broken {
+		l.mu.Unlock()
+		return
+	}
+	err = j.r.record(typ, j.item, data)
+	l.scheduleLocked()
+	l.mu.Unlock()
+	if err != nil {
+		l.e.log.Printf("run %s: item %s: %v", j.r.id, j.item, err)
+		return
+	}
+	if typ != core.EvItemMerged {
+		return
+	}
+	repo := j.r.unit.Repos[j.repo]
+	if err := (gitx.Repo{Dir: repo.Path}).RemoveWorktree(j.worktree); err != nil {
+		l.e.log.Printf("run %s: item %s: %v", j.r.id, j.item, err)
+	}
+}
+
+// mergeItem merges j's item on the unit branch tip in the integrator's
+// worktree, records merge.candidate and moves the unit branch to the merge
+// commit. When the branch moved meanwhile, it starts again on the new tip.
+// It returns the event that ends the merge: item.merged, or item.failed for
+// a conflict or a git failure. An error means nothing more is to be
+// recorded (the engine is stopping).
+func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
+	repo := j.r.unit.Repos[j.repo]
+	g := gitx.Repo{Dir: repo.Path}
+	ref := "refs/heads/" + j.r.unit.UnitBranch
+	integ := integratorPath(l.e.home, j.r.cfg, j.r.id, j.repo, repo)
+	failed := func(reason string) (string, any, error) {
+		return core.EvItemFailed, core.ItemFailedData{Reason: reason}, nil
+	}
+	for {
+		tip, err := g.RevParse(ref)
+		if err != nil {
+			return failed("merge: " + err.Error())
+		}
+		if err := gitx.ResetHard(integ, tip); err != nil {
+			return failed("merge: " + err.Error())
+		}
+		test, err := g.MergeTree(tip, j.branch)
+		if err != nil {
+			return failed("merge: " + err.Error())
+		}
+		if !test.Clean {
+			return failed(ConflictReason)
+		}
+		res, err := gitx.MergeNoFF(integ, j.branch, mergeMessage(j.r.unit.Items[j.item]))
+		if err != nil {
+			return failed("merge: " + err.Error())
+		}
+		if len(res.Conflicts) > 0 {
+			return failed(ConflictReason)
+		}
+		// The candidate's checks go here, holding a heavy slot:
+		// release, err := l.e.AcquireHeavy(l.ctx, ClassMerge, j.r.id, j.item)
+		if err := l.recordLive(j.r, core.EvMergeCandidate, "", core.MergeCandidateData{
+			Repo: j.repo, Commit: res.Commit, Items: []string{j.item},
+		}); err != nil {
+			return "", nil, err
+		}
+		err = g.UpdateRefCAS(ref, res.Commit, tip)
+		if errors.Is(err, gitx.ErrRefMoved) {
+			l.e.log.Printf("run %s: merge of %s: %v; merging again on the new tip", j.r.id, j.item, err)
+			continue
+		}
+		if err != nil {
+			return failed("merge: " + err.Error())
+		}
+		return core.EvItemMerged, core.ItemMergedData{Commit: res.Commit}, nil
+	}
+}
+
+// mergeMessage is "Merge <item-id>: <title>", or "Merge <item-id>" for an
+// item without a title.
+func mergeMessage(it *model.Item) string {
+	if it.Title == "" {
+		return "Merge " + it.ID
+	}
+	return "Merge " + it.ID + ": " + it.Title
+}
+
+// recordLive records an event for r under l.mu. It returns errNotRecorded
+// when the engine is stopping or the run is broken.
+func (l *runLoop) recordLive(r *activeRun, typ, item string, data any) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || r.broken {
+		return errNotRecorded
+	}
+	return r.record(typ, item, data)
+}
+
+// completeRunLocked writes the run report, records unit.complete, closes
+// the run's log, drops the run from the loop and stops watching its unit
+// folder. l.mu must be held.
+func (l *runLoop) completeRunLocked(r *activeRun) error {
+	if err := writeReport(r); err != nil {
+		return err
+	}
+	if err := r.record(core.EvUnitComplete, "", nil); err != nil {
+		return err
+	}
+	r.log.Close()
+	delete(l.active, r.id)
+	l.order = slices.DeleteFunc(l.order, func(id string) bool { return id == r.id })
+	// The watcher may be waiting on l.mu to record source.changed, so it
+	// is stopped once l.mu is released.
+	l.wg.Add(1)
+	go func() {
+		defer l.wg.Done()
+		l.e.unwatchUnit(r.id)
+	}()
+	l.e.log.Printf("run %s complete", r.id)
+	return nil
+}
+
+// writeReport writes the run's report.md: the merged items, in ID order,
+// with their repo, title and merge commit.
+func writeReport(r *activeRun) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Run %s\n\nUnit: %s\n\n## Merged items\n\n", r.id, r.unit.Key)
+	merged := 0
+	for _, id := range slices.Sorted(maps.Keys(r.unit.Items)) {
+		st := r.state.Items[id]
+		if st.State != core.ItemMerged {
+			continue
+		}
+		it := r.unit.Items[id]
+		fmt.Fprintf(&b, "- %s (%s): %s, %s\n", id, it.Repo, it.Title, st.Commit)
+		merged++
+	}
+	if merged == 0 {
+		b.WriteString("none\n")
+	}
+	return os.WriteFile(filepath.Join(r.dir, ReportFile), []byte(b.String()), 0o600)
+}

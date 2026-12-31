@@ -110,8 +110,9 @@ func (e *Engine) handleStart(ctx context.Context, raw json.RawMessage) (any, err
 // Start starts a run of the unit folder dir and returns its run ID. It
 // refuses, with one message listing every problem, a unit whose graph has
 // problems, that is a draft, or whose repos lack a profile. Then it creates
-// the unit branches that don't exist yet, writes unit.json and run.started,
-// and schedules the ready items. Nothing is written inside the unit folder.
+// the unit branches that don't exist yet and each repo's integrator
+// worktree, writes unit.json and run.started, and schedules the ready
+// items. Nothing is written inside the unit folder.
 func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 	l := e.loop
 	cfg, err := l.config()
@@ -168,6 +169,9 @@ func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 			return "", fmt.Errorf("repo %s: %w", name, err)
 		}
 		baseCommits[name] = tip
+	}
+	if err := addIntegrators(e.home, cfg, runID, u, baseCommits); err != nil {
+		return "", err
 	}
 
 	runDir := RunDir(e.home, runID)

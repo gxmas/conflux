@@ -202,9 +202,8 @@ func (r *activeRun) record(typ, item string, data any) error {
 	return nil
 }
 
-// scheduleLocked asks core.Decide what to do and starts the items it
-// names. Merges, final checks and completion are not handled in this
-// version. l.mu must be held.
+// scheduleLocked asks core.Decide what to do, starts the items it names
+// and hands merges and completion to integrateLocked. l.mu must be held.
 func (l *runLoop) scheduleLocked() {
 	if l.closed {
 		return
@@ -228,6 +227,7 @@ func (l *runLoop) scheduleLocked() {
 	for _, c := range cmds {
 		si, ok := c.(core.StartItem)
 		if !ok {
+			l.integrateLocked(byID, c)
 			continue
 		}
 		r := byID[si.RunID]
