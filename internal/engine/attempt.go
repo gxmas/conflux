@@ -1,0 +1,96 @@
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gxmas/conflux/internal/agent"
+	"github.com/gxmas/conflux/internal/agentcli"
+	"github.com/gxmas/conflux/internal/config"
+	"github.com/gxmas/conflux/internal/core"
+	"github.com/gxmas/conflux/internal/profile"
+	"github.com/gxmas/conflux/internal/prompt"
+)
+
+// SystemFile, in an attempt folder, holds the role instructions given to
+// the agent as its system prompt addition.
+const SystemFile = "system.md"
+
+// DenyCommands are the commands every agent is refused (design section
+// "6. The agent adapter", safety): pushing, remotes, gh, global git config,
+// and deleting outside the worktree. Command prefixes can't tell a path in
+// the worktree from one outside it, so rm of any absolute, home or parent
+// path is refused; the agent deletes with relative paths. The OS sandbox,
+// not this list, is the real boundary for deletions.
+var DenyCommands = []string{
+	"git push", "git remote", "gh", "git config --global",
+	"rm /*", "rm * /*", "rm ~*", "rm * ~*", "rm ..*", "rm * ..*",
+}
+
+// writePrompts writes the attempt's system.md and prompt.md into out, built
+// by prompt.ItemPrompt from the run's state, the reports of finished items
+// and the item's repo profile, and returns their paths.
+func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (promptPath, systemPath string, err error) {
+	system, text := prompt.ItemPrompt(prompt.ItemInput{
+		Run:         r.state,
+		Item:        si.Item,
+		Reports:     r.reports(home),
+		Profile:     r.profiles[r.unit.Items[si.Item].Repo],
+		Attempt:     si.Attempt,
+		MaxAttempts: r.unit.Settings.Budgets.Attempts,
+		TimeLimit:   r.unit.Settings.Budgets.AttemptTime,
+	})
+	promptPath = filepath.Join(out, PromptFile)
+	systemPath = filepath.Join(out, SystemFile)
+	if err := os.WriteFile(systemPath, []byte(system), 0o600); err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(promptPath, []byte(text), 0o600); err != nil {
+		return "", "", err
+	}
+	return promptPath, systemPath, nil
+}
+
+// reports returns the reports of the run's finished items, by item ID, read
+// from the attempt that finished each one. Items whose report can't be read
+// are left out.
+func (r *activeRun) reports(home string) map[string]string {
+	reports := map[string]string{}
+	for id, st := range r.state.Items {
+		if st.Commit == "" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(AttemptDir(home, r.id, id, st.Attempt), agentcli.ReportFile))
+		if err == nil {
+			reports[id] = string(data)
+		}
+	}
+	return reports
+}
+
+// itemPolicy is an item agent's permission policy: it may write to the
+// worktree, the profile's caches and the repo's common git dir (where
+// worktree commits store their objects), reach the adapter's hosts and the
+// profile's network hosts, and run anything but DenyCommands. prof must not
+// be nil.
+func itemPolicy(p prepared, prof *profile.Profile, adapterHosts []string) agent.Policy {
+	write := []string{p.worktree, p.gitDir}
+	for _, c := range prof.Caches {
+		write = append(write, cacheDir(c, p.worktree))
+	}
+	return agent.Policy{
+		WriteDirs:    write,
+		DenyCommands: DenyCommands,
+		AllowHosts:   append(append([]string(nil), adapterHosts...), prof.Network...),
+	}
+}
+
+// cacheDir resolves a profile cache path: "~" and absolute paths as they
+// are, relative paths against the worktree.
+func cacheDir(c, wt string) string {
+	if filepath.IsAbs(c) || c == "~" || strings.HasPrefix(c, "~/") {
+		return config.ExpandPath(c)
+	}
+	return filepath.Join(wt, c)
+}

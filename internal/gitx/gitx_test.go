@@ -204,6 +204,21 @@ func TestAddWorktreeAndWorktrees(t *testing.T) {
 	}
 }
 
+func TestCommonDir(t *testing.T) {
+	r, _ := newRepo(t)
+	wt := filepath.Join(realTemp(t), "wt")
+	if err := r.AddWorktree(wt, "item", "main"); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(r.Dir, ".git")
+	for _, dir := range []string{r.Dir, wt} {
+		got, err := Repo{Dir: dir}.CommonDir()
+		if err != nil || got != want {
+			t.Errorf("CommonDir from %s = %q, %v; want %q", dir, got, err, want)
+		}
+	}
+}
+
 func TestRemoveWorktree(t *testing.T) {
 	r, base := newRepo(t)
 	wt := filepath.Join(realTemp(t), "wt")

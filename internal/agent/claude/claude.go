@@ -124,8 +124,9 @@ type Permissions struct {
 // BuildSettings translates the task's policy into Claude Code permission
 // rules: every tool in AllowedTools is allowed, WebFetch only for
 // Policy.AllowHosts; each Policy.DenyCommands entry becomes a
-// "Bash(<command>:*)" deny rule (an entry already written as a rule, such
-// as "Bash(rm -rf /:*)", is kept as is); read-only folders get Edit deny
+// "Bash(<command>:*)" deny rule, or "Bash(<pattern>)" for an entry with a
+// "*" wildcard (an entry already written as a rule, such as
+// "Bash(rm -rf /:*)", is kept as is); read-only folders get Edit deny
 // rules. Write folders other than the worktree become additional
 // directories.
 func BuildSettings(t agent.Task) Settings {
@@ -141,6 +142,8 @@ func BuildSettings(t agent.Task) Settings {
 		case c == "":
 		case isRule(c):
 			p.Deny = append(p.Deny, c)
+		case strings.Contains(c, "*"):
+			p.Deny = append(p.Deny, "Bash("+c+")")
 		default:
 			p.Deny = append(p.Deny, "Bash("+c+":*)")
 		}

@@ -28,7 +28,7 @@ const (
 type Policy struct {
 	WriteDirs    []string // the worktree, shared build caches, the repo's shared .git folder
 	ReadDirs     []string // read-only snapshots
-	DenyCommands []string // everything is allowed except these
+	DenyCommands []string // everything is allowed except these: command prefixes, or patterns where "*" matches any text
 	AllowHosts   []string // network hosts the agent may reach
 }
 

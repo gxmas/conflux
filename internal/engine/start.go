@@ -186,13 +186,14 @@ func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 		return "", err
 	}
 	r := &activeRun{
-		id:    runID,
-		dir:   runDir,
-		unit:  u,
-		state: core.NewRun(runID, u),
-		log:   log,
-		cfg:   cfg,
-		held:  map[string]bool{},
+		id:       runID,
+		dir:      runDir,
+		unit:     u,
+		state:    core.NewRun(runID, u),
+		log:      log,
+		cfg:      cfg,
+		profiles: profiles,
+		held:     map[string]bool{},
 	}
 	specs := make(map[string]string, len(u.Items))
 	for id, it := range u.Items {

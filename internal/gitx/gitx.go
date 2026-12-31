@@ -149,6 +149,16 @@ func (r Repo) RevParse(ref string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// CommonDir returns the absolute path of the repo's common git directory:
+// the folder that holds the objects and refs shared by all its worktrees.
+func (r Repo) CommonDir() (string, error) {
+	out, err := run(r.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", fmt.Errorf("gitx: cannot find the common git dir: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // CreateBranch creates branch name at from. It fails if the branch exists.
 func (r Repo) CreateBranch(name, from string) error {
 	if err := checkArg("branch name", name); err != nil {
