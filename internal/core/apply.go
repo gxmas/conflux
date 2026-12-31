@@ -43,6 +43,8 @@ func apply(s *RunState, e eventlog.Event) error {
 			// A new attempt, or the same attempt resumed after an answer.
 		case st.State == ItemRunning && d.Attempt == st.Attempt:
 			st.Interrupted++
+		case st.State == ItemRunning && d.Attempt == st.Attempt+1:
+			// A fresh agent after a failed attempt; the item kept its slot.
 		case st.State == ItemReady || st.State == ItemRunning:
 			return fmt.Errorf("item %q: attempt %d after attempt %d", e.Item, d.Attempt, st.Attempt)
 		default:
@@ -82,20 +84,11 @@ func apply(s *RunState, e eventlog.Event) error {
 				return err
 			}
 		}
-		from := []ItemState{ItemRunning, ItemVerifying, ItemMerging}
-		if e.Type == EvItemRework {
-			from = []ItemState{ItemMerging}
-		}
-		st, err := s.itemIn(e, from...)
+		st, err := s.itemIn(e, ItemRunning, ItemVerifying, ItemQueued, ItemMerging)
 		if err != nil {
 			return err
 		}
-		// The next attempt goes through ready, so the scheduler picks its
-		// slot. A merge failure ends the item's part in its batch.
-		if st.State == ItemMerging {
-			s.leaveBatch(e.Item)
-		}
-		st.State = ItemReady
+		s.sendBack(e.Item, st)
 		return nil
 
 	case EvItemAsked:
@@ -131,7 +124,7 @@ func apply(s *RunState, e eventlog.Event) error {
 		if err != nil {
 			return err
 		}
-		st.State = ItemReady
+		s.sendBack(e.Item, st)
 		return nil
 
 	case EvItemQueued:
@@ -402,6 +395,24 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 	}
 	q.Answered, q.Answer, q.Channel = true, d.Answer, d.Channel
 	return nil
+}
+
+// sendBack handles a failed attempt or rework. A running or verifying item
+// still holds its agent slot, so it stays running and the next item.started
+// carries attempt+1 (the failure itself doesn't change Attempt). A queued or
+// merging item holds no slot, so it goes to ready and waits for one; a
+// merge failure also ends its part in its batch.
+func (s *RunState) sendBack(id string, st *ItemStatus) {
+	switch st.State {
+	case ItemRunning, ItemVerifying:
+		st.State = ItemRunning
+	case ItemQueued:
+		s.removeFromQueue(id)
+		st.State = ItemReady
+	case ItemMerging:
+		s.leaveBatch(id)
+		st.State = ItemReady
+	}
 }
 
 // drop marks an item dropped and takes it out of any queue or batch.

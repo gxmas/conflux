@@ -60,7 +60,9 @@ type Snapshot struct {
 
 // ItemStartedData is the payload of item.started. Attempt is 1 for the first
 // attempt. Starting a running item again with the same attempt is a restart
-// of an interrupted attempt (after a crash or "pause now").
+// of an interrupted attempt (after a crash or "pause now") and counts in
+// Interrupted. Starting it with attempt+1 is the fresh agent after a failed
+// check, verifier or rework, which kept the item's slot.
 type ItemStartedData struct {
 	Attempt    int        `json:"attempt"`
 	Worktree   string     `json:"worktree"`

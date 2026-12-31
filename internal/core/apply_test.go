@@ -186,10 +186,15 @@ func TestTransitions(t *testing.T) {
 			},
 		},
 		{
-			name:    "agent failure goes back through ready",
+			name:    "agent failure stays running with the slot kept",
 			prelude: one(started("a", 1)),
 			event:   ev(EvItemFailed, "a", ItemFailedData{Reason: "exit"}),
-			want:    map[string]ItemState{"a": ItemReady},
+			want:    map[string]ItemState{"a": ItemRunning},
+			check: func(t *testing.T, s *RunState) {
+				if st := s.Items["a"]; st.Attempt != 1 {
+					t.Errorf("attempt %d, want 1 until the next item.started", st.Attempt)
+				}
+			},
 		},
 		{
 			name:    "verify.started and verify.passed stay verifying",
@@ -209,25 +214,53 @@ func TestTransitions(t *testing.T) {
 			},
 		},
 		{
-			name:    "checks failed with attempts left goes back for a new attempt",
+			name:    "checks failed with attempts left: verifying back to running",
 			prelude: one(started("a", 1), finished("a")),
 			event:   ev(EvItemFailed, "a", ItemFailedData{Reason: "checks", Output: "log"}),
-			want:    map[string]ItemState{"a": ItemReady},
+			want:    map[string]ItemState{"a": ItemRunning},
 		},
 		{
-			name:    "verifier failure goes back for a new attempt",
+			name:    "verifier failure: verifying back to running",
 			prelude: one(started("a", 1), finished("a")),
 			event:   ev(EvVerifyFailed, "a", VerifyFailedData{Findings: "missing"}),
-			want:    map[string]ItemState{"a": ItemReady},
+			want:    map[string]ItemState{"a": ItemRunning},
 		},
 		{
-			name:    "new attempt after a failure",
+			name:    "fresh agent after a verifier failure: attempt+1 from running, not interrupted",
 			prelude: one(started("a", 1), finished("a"), ev(EvVerifyFailed, "a", nil)),
 			event:   started("a", 2),
 			want:    map[string]ItemState{"a": ItemRunning},
 			check: func(t *testing.T, s *RunState) {
-				if st := s.Items["a"]; st.Attempt != 2 || st.Commit != "" {
+				if st := s.Items["a"]; st.Attempt != 2 || st.Interrupted != 0 || st.Commit != "" {
 					t.Errorf("status = %+v", st)
+				}
+			},
+		},
+		{
+			name:    "fresh agent after a failed check: attempt+1 from running",
+			prelude: one(started("a", 1), finished("a"), ev(EvItemFailed, "a", ItemFailedData{Reason: "checks"})),
+			event:   started("a", 2),
+			want:    map[string]ItemState{"a": ItemRunning},
+			check: func(t *testing.T, s *RunState) {
+				if st := s.Items["a"]; st.Attempt != 2 || st.Interrupted != 0 {
+					t.Errorf("status = %+v", st)
+				}
+			},
+		},
+		{
+			name:    "rework while verifying stays running",
+			prelude: one(started("a", 1), finished("a")),
+			event:   ev(EvItemRework, "a", ItemReworkData{Notes: "n"}),
+			want:    map[string]ItemState{"a": ItemRunning},
+		},
+		{
+			name:    "failure of a queued item goes to ready and leaves the queue",
+			prelude: toQueued("a"),
+			event:   ev(EvItemFailed, "a", ItemFailedData{Reason: "early merge"}),
+			want:    map[string]ItemState{"a": ItemReady},
+			check: func(t *testing.T, s *RunState) {
+				if len(s.Queue["lib"]) != 0 {
+					t.Errorf("queue %v", s.Queue)
 				}
 			},
 		},
@@ -489,11 +522,12 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"item.started on a merged item", toMerged("lib", "a"), started("a", 2)},
 		{"item.started with attempt 0", nil, started("a", 0)},
 		{"item.started going back an attempt", one(started("a", 1), ev(EvItemFailed, "a", nil), started("a", 2), ev(EvItemFailed, "a", nil)), started("a", 1)},
-		{"item.started on running with a new attempt", one(started("a", 1)), started("a", 2)},
+		{"item.started on running skipping an attempt", one(started("a", 1)), started("a", 3)},
+		{"item.started on verifying", one(started("a", 1), finished("a")), started("a", 2)},
 		{"item.started while paused", one(ev(EvUnitPaused, "", nil)), started("a", 1)},
 		{"item.finished on a ready item", nil, finished("a")},
-		{"item.failed on a queued item", toQueued("a"), ev(EvItemFailed, "a", nil)},
-		{"item.rework on a running item", one(started("a", 1)), ev(EvItemRework, "a", nil)},
+		{"item.failed on a ready item", nil, ev(EvItemFailed, "a", nil)},
+		{"item.rework on a merged item", toMerged("lib", "a"), ev(EvItemRework, "a", nil)},
 		{"item.asked on a verifying item", one(started("a", 1), finished("a")), ev(EvItemAsked, "a", ItemAskedData{QuestionID: "Q-1"})},
 		{"item.asked without question id", one(started("a", 1)), ev(EvItemAsked, "a", nil)},
 		{"verify.passed on a running item", one(started("a", 1)), ev(EvVerifyPassed, "a", nil)},
