@@ -69,7 +69,8 @@ type Engine struct {
 	AppendEvent AppendFunc
 	watch       watchState
 
-	loop *runLoop // runs started by this process (start.go, runloop.go)
+	loop  *runLoop   // runs started by this process (start.go, runloop.go)
+	heavy heavySlots // heavy-step slots (slots.go)
 }
 
 // New returns an engine for the Conflux home, logging to logw. It answers
@@ -88,6 +89,7 @@ func New(home string, logw io.Writer) *Engine {
 		return rpc.PingData{PID: os.Getpid()}, nil
 	})
 	e.initRuns()
+	e.initHeavy()
 	return e
 }
 

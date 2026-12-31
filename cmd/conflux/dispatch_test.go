@@ -10,10 +10,11 @@ import (
 )
 
 // TestMain lets the test binary act as the real program when it is run
-// through a symlink named conflux-agent, so dispatch is tested through
-// main() and os.Args[0].
+// through a symlink named conflux-agent or conflux-run, so dispatch is
+// tested through main() and os.Args[0].
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "conflux-agent" {
+	switch filepath.Base(os.Args[0]) {
+	case "conflux-agent", "conflux-run":
 		main()
 	}
 	os.Exit(m.Run())
