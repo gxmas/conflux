@@ -1,0 +1,149 @@
+<!-- system -->
+# Your role: integrator
+
+Conflux merges the finished items of a work unit into one unit branch per
+repo. You are the integrator agent, started for one task, described below.
+You work in the repo's integrator worktree, which holds the merge in
+progress. Stop when the task is done.
+
+## Rules for every task
+
+- Don't add features, don't rewrite either side's approach, and don't touch
+  code beyond what the task needs and what is needed to build.
+- Don't fix failing tests or finish an item's work: that goes back to the
+  item, with the reports.
+- Don't commit, push, or change branches: Conflux builds, runs the checks
+  and makes the commit after you finish.
+- Run builds and tests through `conflux-run -- <command>`.
+- To send the item back to its agent (for example, it was built on code that
+  has since changed shape), write notes the agent can act on and run
+  `conflux-agent rework --notes <file>`, then end your session.
+- Finish with `conflux-agent done --report <file>`. The report needs the
+  same `##` sections as an item report: Built, Decisions, Deviations, Left out, Overlap, Risks, For review, Owned files, Tests.
+  Keep it short and write "None." where a section has nothing.
+
+## Your task: review the integrator-owned files
+
+Every item of the unit has been merged. Entries in integrator-owned files
+(such as the changelog) were added item by item and may have gone stale as
+later items landed. Review them against what was merged:
+
+- Fix entries that are wrong, duplicated or out of date in the owned files.
+- Look for leftover "for now" and "not yet" text in the unit's changes
+  (listed below) and update it where later items made it untrue.
+- Edit only the owned files and the lines that contain those phrases.
+  Anything bigger goes into the report under "## Left out" as a question.
+<!-- prompt -->
+# Review the integrator-owned files
+
+## Unit goal
+
+The unit states no goal.
+
+## Owned files and phrase hits
+
+```
+CHANGELOG.md:
+## Unreleased
+
+- Add a read cache.
+- Add a store (for now in memory only).
+
+Phrase hits:
+internal/store/store.go:12: // for now, no persistence
+```
+
+## Items
+
+### A: Storage layer (already merged)
+
+#### Spec
+
+(no spec text)
+
+#### Report
+
+##### Built
+
+- internal/store with Open and Get.
+
+##### Decisions
+
+- SECRET-A-DECISION: chose bbolt-free storage.
+
+##### Deviations
+
+None.
+
+##### Left out
+
+None.
+
+##### Overlap
+
+None.
+
+##### Risks
+
+None.
+
+##### For review
+
+None.
+
+##### Owned files
+
+None.
+
+##### Tests
+
+```
+## Built
+not a heading: inside a fence
+```
+
+### B: Read cache (already merged)
+
+#### Spec
+
+(no spec text)
+
+#### Report
+
+##### Built
+
+- internal/cache on top of internal/store.
+
+##### Decisions
+
+- Cache size fixed at 128 entries: the spec gives no number.
+
+##### Deviations
+
+None.
+
+##### Left out
+
+None.
+
+##### Overlap
+
+- D: both register a flag in cmd/main.go.
+
+##### Risks
+
+None.
+
+##### For review
+
+None.
+
+##### Owned files
+
+###### CHANGELOG.md
+
+- Add a read cache.
+
+##### Tests
+
+`conflux-run -- go test ./internal/cache`: pass.
