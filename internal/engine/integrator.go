@@ -184,6 +184,7 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		}); err != nil {
 			return "", nil, err
 		}
+		fault(FaultMergeAfterCandidate)
 		err = g.UpdateRefCAS(ref, res.Commit, tip)
 		if errors.Is(err, gitx.ErrRefMoved) {
 			l.e.log.Printf("run %s: merge of %s: %v; merging again on the new tip", j.r.id, j.item, err)
@@ -192,6 +193,7 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		if err != nil {
 			return failed("merge: " + err.Error())
 		}
+		fault(FaultMergeAfterUpdateRef)
 		return core.EvItemMerged, core.ItemMergedData{Commit: res.Commit}, nil
 	}
 }
