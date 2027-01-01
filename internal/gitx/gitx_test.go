@@ -248,6 +248,35 @@ func TestRemoveWorktree(t *testing.T) {
 	}
 }
 
+func TestForceRemoveWorktree(t *testing.T) {
+	r, base := newRepo(t)
+	dirty := filepath.Join(realTemp(t), "dirty")
+	gone := filepath.Join(realTemp(t), "gone")
+	for _, wt := range []string{dirty, gone} {
+		if err := r.AddDetachedWorktree(wt, base); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(dirty, "a.txt"), "changed\n")
+	write(t, filepath.Join(dirty, "new.txt"), "untracked\n")
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, wt := range []string{dirty, gone} {
+		if err := r.ForceRemoveWorktree(wt); err != nil {
+			t.Fatalf("ForceRemoveWorktree(%s): %v", wt, err)
+		}
+	}
+	if _, err := os.Stat(dirty); !os.IsNotExist(err) {
+		t.Fatalf("dirty worktree dir still there: %v", err)
+	}
+	list, err := r.Worktrees()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("Worktrees after remove = %+v, %v", list, err)
+	}
+}
+
 func TestParseWorktrees(t *testing.T) {
 	out := "worktree /r\x00HEAD aaa\x00branch refs/heads/main\x00\x00" +
 		"worktree /r/new\nline\x00HEAD bbb\x00detached\x00locked reason\x00\x00" +

@@ -29,9 +29,10 @@ const (
 // conflicts with the unit branch.
 const ConflictReason = "conflict"
 
-// errNotRecorded is returned by recordLive when the engine is stopping or
-// the run is broken, so nothing more is recorded for the run.
-var errNotRecorded = errors.New("engine stopping or run broken: event not recorded")
+// errNotRecorded is returned by recordLive when the engine is stopping,
+// the run is broken or it left the loop, so nothing more is recorded for
+// the run.
+var errNotRecorded = errors.New("engine stopping or run broken or gone: event not recorded")
 
 // integratorPath is the integrator's worktree of repo repoName in run
 // runID, under the same root as the run's item worktrees.
@@ -115,7 +116,7 @@ func (l *runLoop) merge(j mergeJob) {
 	}
 
 	l.mu.Lock()
-	if l.closed || j.r.broken {
+	if !l.liveLocked(j.r) {
 		l.mu.Unlock()
 		return
 	}
@@ -206,19 +207,18 @@ func mergeMessage(it *model.Item) string {
 }
 
 // recordLive records an event for r under l.mu. It returns errNotRecorded
-// when the engine is stopping or the run is broken.
+// when the engine is stopping, the run is broken or it left the loop.
 func (l *runLoop) recordLive(r *activeRun, typ, item string, data any) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.closed || r.broken {
+	if !l.liveLocked(r) {
 		return errNotRecorded
 	}
 	return r.record(typ, item, data)
 }
 
-// completeRunLocked writes the run report, records unit.complete, closes
-// the run's log, drops the run from the loop and stops watching its unit
-// folder. l.mu must be held.
+// completeRunLocked writes the run report, records unit.complete and
+// drops the run (dropRunLocked). l.mu must be held.
 func (l *runLoop) completeRunLocked(r *activeRun) error {
 	if err := writeReport(r); err != nil {
 		return err
@@ -226,6 +226,15 @@ func (l *runLoop) completeRunLocked(r *activeRun) error {
 	if err := r.record(core.EvUnitComplete, "", nil); err != nil {
 		return err
 	}
+	l.dropRunLocked(r)
+	l.e.log.Printf("run %s complete", r.id)
+	return nil
+}
+
+// dropRunLocked closes the log of r, which has ended (complete or
+// cancelled), drops r from the loop and stops watching its unit folder.
+// Nothing more is recorded for r. l.mu must be held.
+func (l *runLoop) dropRunLocked(r *activeRun) {
 	r.log.Close()
 	delete(l.active, r.id)
 	l.order = slices.DeleteFunc(l.order, func(id string) bool { return id == r.id })
@@ -236,8 +245,6 @@ func (l *runLoop) completeRunLocked(r *activeRun) error {
 		defer l.wg.Done()
 		l.e.unwatchUnit(r.id)
 	}()
-	l.e.log.Printf("run %s complete", r.id)
-	return nil
 }
 
 // writeReport writes the run's report.md: the merged items, in ID order,

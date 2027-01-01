@@ -63,6 +63,12 @@ type activeRun struct {
 	// signals holds, per run notification kind, whether it held at the
 	// last notifyRunsLocked.
 	signals map[string]bool
+	// sessions holds the live agent session of each running item
+	// (controls.go).
+	sessions map[string]*liveSession
+	// interrupted holds the items whose session "pause now" stopped and
+	// has ended; they restart on resume.
+	interrupted map[string]bool
 }
 
 func newRunLoop(e *Engine) *runLoop {
@@ -292,6 +298,7 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 		return err
 	}
 	r.questions.keepResumeToken(si.Item, started.ResumeToken)
+	r.addSession(si.Item, s)
 	l.sessions++
 	l.wg.Add(1)
 	go l.wait(r, si.Item, si.Attempt, p.out, p.worktree, s)
@@ -389,7 +396,9 @@ func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared
 }
 
 // wait drains and waits for a session, then records its result and
-// schedules again. Nothing is recorded once the engine is stopping.
+// schedules again. Nothing is recorded once the engine is stopping or the
+// run left the loop; a session stopped by "pause now" leaves its item
+// running, to restart.
 func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s agent.Session) {
 	defer l.wg.Done()
 	for range s.Events() {
@@ -400,11 +409,15 @@ func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sessions--
-	if l.closed || r.broken {
-		return
-	}
-	if err := l.finishLocked(r, item, out, wt, exit, werr); err != nil {
-		l.e.log.Printf("run %s: item %s attempt %d: %v", r.id, item, attempt, err)
+	stopped := r.endSession(item)
+	switch {
+	case !l.liveLocked(r):
+	case stopped:
+		l.interruptedLocked(r, item)
+	default:
+		if err := l.finishLocked(r, item, out, wt, exit, werr); err != nil {
+			l.e.log.Printf("run %s: item %s attempt %d: %v", r.id, item, attempt, err)
+		}
 	}
 	l.scheduleLocked()
 }
