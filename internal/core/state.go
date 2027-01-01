@@ -5,6 +5,7 @@ package core
 
 import (
 	"sort"
+	"time"
 
 	"github.com/gxmas/conflux/internal/model"
 )
@@ -72,6 +73,14 @@ type ItemStatus struct {
 	// attempt: it was running when it began waiting, and the answer sends
 	// it back. Its next item.started carries the same attempt.
 	Resume bool
+	// ExtraAttempts and ExtraTime are what answers to the item's budget
+	// questions added to the unit's attempt and time budgets.
+	ExtraAttempts int
+	ExtraTime     time.Duration
+	// OverCostAttempt is the attempt that may start although the unit's
+	// cost limit is reached: a cost question about the item was answered
+	// AnswerRetry. 0 when none.
+	OverCostAttempt int
 }
 
 // Question is a question for the human.
@@ -87,6 +96,9 @@ type Question struct {
 	Dependents bool
 	// Proposal is the proposal the question asks to accept or reject.
 	Proposal string
+	// Budget is the budget kind whose overrun by Item the question is
+	// about; "" for other questions.
+	Budget   string
 	Answered bool
 	Answer   string
 	Channel  string
@@ -123,6 +135,9 @@ type RunState struct {
 	Waived     map[string]bool
 	FinalCheck string // FinalCheckNone, Running, Passed or Failed
 	Complete   bool   // unit.complete was applied
+
+	CostUSD    float64 // the sum of cost.spent
+	CostRaised float64 // what answers to cost questions added to the unit's cost budget
 }
 
 // NewRun returns the starting state of a run of u: items marked done in the

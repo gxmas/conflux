@@ -32,6 +32,8 @@ const (
 	EvSourceChanged     = "source.changed"      // SourceChangedData
 	EvItemProposed      = "item.proposed"       // ItemProposedData
 	EvItemAdded         = "item.added"          // ItemAddedData
+	EvCostSpent         = "cost.spent"          // CostSpentData
+	EvBudgetExceeded    = "budget.exceeded"     // BudgetExceededData
 )
 
 // Answers with a fixed meaning in question.answered.
@@ -46,12 +48,18 @@ const (
 //
 // A question about a proposal takes only one of its options: AnswerAccept
 // lets item.added add the proposal, AnswerReject leaves it out.
+//
+// A question about a budget overrun takes only one of its options:
+// AnswerRetry, AnswerDrop or AnswerRaiseLimit. Retry and raise both send
+// the item back to ready with one more attempt; raise also raises the
+// limit by the unit's budget for it.
 const (
 	AnswerRetry      = "retry"
 	AnswerDrop       = "drop"
 	AnswerRunWithout = "run_without"
 	AnswerAccept     = "accept"
 	AnswerReject     = "reject"
+	AnswerRaiseLimit = "raise_limit"
 )
 
 // RunStartedData is the payload of run.started.
@@ -158,11 +166,13 @@ type ItemReworkData struct {
 
 // QuestionAskedData is the payload of question.asked. Item is empty for a
 // question about the whole unit. Proposal is set, and Item empty, for a
-// question about whether to add that proposal.
+// question about whether to add that proposal. Budget is set, with Item,
+// for a question about the overrun of that budget kind by the item.
 type QuestionAskedData struct {
 	ID             string   `json:"id"`
 	Item           string   `json:"item,omitempty"`
 	Proposal       string   `json:"proposal,omitempty"`
+	Budget         string   `json:"budget,omitempty"`
 	Text           string   `json:"text"`
 	Options        []string `json:"options,omitempty"`
 	Recommendation string   `json:"recommendation,omitempty"`
@@ -210,4 +220,27 @@ type ItemProposedData struct {
 // graph as an item. The unit must already hold the item, marked Proposed.
 type ItemAddedData struct {
 	ID string `json:"id"`
+}
+
+// CostSpentData is the payload of cost.spent: an agent session working for
+// the event's item, or for the unit when it names none, ended having cost
+// CostUSD. The run's cost is the sum of these.
+type CostSpentData struct {
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// Kinds of budget, in BudgetExceededData and QuestionAskedData.
+const (
+	BudgetAttempts = "attempts" // attempts per item; Limit and Used count attempts
+	BudgetTime     = "time"     // time per agent session; Limit and Used in seconds
+	BudgetCost     = "cost"     // the unit's cost; Limit and Used in USD
+)
+
+// BudgetExceededData is the payload of budget.exceeded: the event's item
+// went over its budget of the given kind. A question.asked about the item
+// with the same Budget follows.
+type BudgetExceededData struct {
+	Kind  string  `json:"kind"`
+	Limit float64 `json:"limit"`
+	Used  float64 `json:"used"`
 }

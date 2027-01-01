@@ -570,6 +570,11 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"final_check.passed without start", allFinished(), ev(EvFinalCheckPassed, "", nil)},
 		{"unit.complete with unfinished items", nil, ev(EvUnitComplete, "", nil)},
 		{"unit.complete after a failed final check", append(allFinished(), ev(EvFinalCheckStarted, "", nil), ev(EvFinalCheckFailed, "", FinalCheckFailedData{Output: "log"})), ev(EvUnitComplete, "", nil)},
+		{"negative cost", nil, ev(EvCostSpent, "a", CostSpentData{CostUSD: -1})},
+		{"budget.exceeded of an unknown kind", one(started("a", 1)), ev(EvBudgetExceeded, "a", BudgetExceededData{Kind: "tokens"})},
+		{"budget.exceeded on a merged item", toMerged("lib", "a"), ev(EvBudgetExceeded, "a", BudgetExceededData{Kind: BudgetAttempts})},
+		{"budget question without an item", nil, ev(EvQuestionAsked, "", QuestionAskedData{ID: "Q-1", Text: "?", Budget: BudgetCost})},
+		{"bad answer to a budget question", one(started("a", 1), budgetAsked("Q-1", "a", BudgetTime)), answered("Q-1", "later")},
 		{"bad data", one(started("a", 1)), eventlog.Event{Type: EvItemFinished, Item: "a", Data: json.RawMessage(`[1]`)}},
 	}
 	for _, tt := range tests {

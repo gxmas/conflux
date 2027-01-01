@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/gxmas/conflux/internal/agent"
 	"github.com/gxmas/conflux/internal/core"
@@ -34,6 +35,11 @@ type liveSession struct {
 	// stopped is set when "pause now" or "cancel" stopped the session, so
 	// its end is not read as the attempt's result.
 	stopped bool
+	// started is when the session started. timer stops the session when
+	// its time limit passes, which sets timedOut (watchTimeLocked).
+	started  time.Time
+	timer    *time.Timer
+	timedOut bool
 }
 
 // initControls sets up the "pause", "resume", "cancel" and "clean"
@@ -231,12 +237,18 @@ func (r *activeRun) addSession(item string, s agent.Session) {
 	r.sessions[item] = &liveSession{s: s}
 }
 
-// endSession forgets item's live session and reports whether stopSessions
-// stopped it.
-func (r *activeRun) endSession(item string) bool {
+// endSession forgets item's live session, stops its time limit timer and
+// returns it; the zero liveSession when item has none.
+func (r *activeRun) endSession(item string) liveSession {
 	ls := r.sessions[item]
+	if ls == nil {
+		return liveSession{}
+	}
 	delete(r.sessions, item)
-	return ls != nil && ls.stopped
+	if ls.timer != nil {
+		ls.timer.Stop()
+	}
+	return *ls
 }
 
 // liveLocked reports whether events may still be recorded for r: the

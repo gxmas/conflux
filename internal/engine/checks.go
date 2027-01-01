@@ -26,21 +26,9 @@ const (
 	MergeChecksDir = "merge-checks"
 )
 
-// DefaultAttempts is the number of attempts an item gets when its unit sets
-// no attempt budget.
-const DefaultAttempts = 3
-
 // targetsPlaceholder, in the profile's scoped test command, is replaced by
 // the test targets, separated by spaces.
 const targetsPlaceholder = "{targets}"
-
-// maxAttempts is the number of attempts each item of u gets.
-func maxAttempts(u *model.Unit) int {
-	if n := u.Settings.Budgets.Attempts; n > 0 {
-		return n
-	}
-	return DefaultAttempts
-}
 
 // check is one command the engine runs, of a kind in core (CheckBuild...).
 type check struct {
@@ -247,19 +235,18 @@ func (l *runLoop) runCommand(dir, command, log string) (bool, error) {
 // retryLocked follows item.failed for item. A running item kept its agent
 // slot, so it gets a fresh agent on its next attempt at once, or on resume
 // when the run is paused; a ready item waits for core.Decide to start it.
-// Once the item has used all its attempts, it waits on a question instead:
-// retry or drop. l.mu must be held.
+// Once the item has used all its attempts, it waits on an attempts budget
+// question instead. l.mu must be held.
 func (l *runLoop) retryLocked(r *activeRun, item string) error {
 	st := r.state.Items[item]
 	if st.State != core.ItemRunning && st.State != core.ItemReady {
 		return nil
 	}
-	if limit := maxAttempts(r.unit); st.Attempt >= limit {
-		return l.raiseQuestionLocked(r, core.QuestionAskedData{
-			ID:      nextQuestionID(r.state),
-			Item:    item,
-			Text:    fmt.Sprintf("Item %s failed attempt %d of %d. Retry it or drop it?", item, st.Attempt, limit),
-			Options: []string{core.AnswerRetry, core.AnswerDrop},
+	if limit := r.state.AttemptLimit(item); st.Attempt >= limit {
+		return l.budgetExceededLocked(r, item, st.Attempt, core.BudgetExceededData{
+			Kind:  core.BudgetAttempts,
+			Limit: float64(limit),
+			Used:  float64(st.Attempt),
 		})
 	}
 	if st.State == core.ItemReady {
