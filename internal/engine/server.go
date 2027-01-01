@@ -70,7 +70,8 @@ type Engine struct {
 
 	// AppendEvent, when set, replaces how the engine writes events it
 	// makes outside the run loop (source.changed) to a run's log; tests
-	// set it. Unset, appendEvent writes through the run loop.
+	// set it. Unset, appendEvent writes through the run loop, or opens the
+	// log of a run that isn't in it.
 	AppendEvent AppendFunc
 	watch       watchState
 
