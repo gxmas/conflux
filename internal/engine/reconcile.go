@@ -221,37 +221,37 @@ func restoredProfiles(u *model.Unit) (map[string]*profile.Profile, error) {
 
 // settleMergeLocked settles repo's batch, cut short by a stop, against the
 // repo's unit branch. With no merge.candidate (cand nil), or with the
-// branch still at the commit the candidate was built on (its first parent:
-// batches hold one item), the items go back to the front of the queue.
-// With the branch at the candidate, they are merged. With the branch
-// anywhere else, the human is asked about each item. l.mu must be held.
+// branch still at the commit the candidate was built on (cand.Base), the
+// items go back to the front of the queue. With the branch at the
+// candidate, the candidate's items are merged, each at its own commit, and
+// the rest of the batch goes back to the queue. With the branch anywhere
+// else, the human is asked about each item. l.mu must be held.
 func (l *runLoop) settleMergeLocked(r *activeRun, repo string, cand *core.MergeCandidateData) error {
 	batch := slices.Clone(r.state.Merging[repo])
 	if cand == nil {
 		return r.requeue(batch)
 	}
-	g := gitx.Repo{Dir: r.unit.Repos[repo].Path}
-	tip, err := g.RevParse("refs/heads/" + r.unit.UnitBranch)
+	tip, err := gitx.Repo{Dir: r.unit.Repos[repo].Path}.RevParse("refs/heads/" + r.unit.UnitBranch)
 	if err != nil {
 		return err
 	}
-	if tip == cand.Commit {
-		for _, item := range batch {
-			if err := r.record(core.EvItemMerged, item, core.ItemMergedData{Commit: cand.Commit}); err != nil {
+	switch tip {
+	case cand.Commit:
+		for _, item := range cand.Items {
+			if err := r.record(core.EvItemMerged, item, core.ItemMergedData{Commit: cand.Commits[item]}); err != nil {
 				return err
 			}
 		}
-		return nil
-	}
-	if old, err := g.RevParse(cand.Commit + "^1"); err == nil && tip == old {
+		return r.requeue(slices.DeleteFunc(batch, func(item string) bool { return slices.Contains(cand.Items, item) }))
+	case cand.Base:
 		return r.requeue(batch)
 	}
 	for _, item := range batch {
 		if err := l.raiseQuestionLocked(r, core.QuestionAskedData{
 			ID:   nextQuestionID(r.state),
 			Item: item,
-			Text: fmt.Sprintf("The merge of %s into %s (repo %s) was cut short when Conflux stopped, and the branch has moved: it is at %s, not at the merge commit %s nor at the commit it was built on. Check the branch, then answer %q to merge the item on the branch as it is now, or %q to drop it.",
-				item, r.unit.UnitBranch, repo, tip, cand.Commit, mergeAgainAnswer, core.AnswerDrop),
+			Text: fmt.Sprintf("The merge of %s into %s (repo %s) was cut short when Conflux stopped, and the branch has moved: it is at %s, not at the merge commit %s nor at the commit %s it was built on. Check the branch, then answer %q to merge the item on the branch as it is now, or %q to drop it.",
+				item, r.unit.UnitBranch, repo, tip, cand.Commit, cand.Base, mergeAgainAnswer, core.AnswerDrop),
 			Options:        []string{mergeAgainAnswer, core.AnswerDrop},
 			Recommendation: mergeAgainAnswer,
 		}); err != nil {

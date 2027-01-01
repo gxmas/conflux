@@ -16,6 +16,7 @@ const (
 	EvVerifyFailed      = "verify.failed"       // VerifyFailedData
 	EvItemQueued        = "item.queued"         // no payload
 	EvBatchStarted      = "batch.started"       // BatchStartedData
+	EvBisectStep        = "bisect.step"         // BisectStepData
 	EvMergeCandidate    = "merge.candidate"     // MergeCandidateData
 	EvItemMerged        = "item.merged"         // ItemMergedData
 	EvItemRework        = "item.rework"         // ItemReworkData
@@ -139,11 +140,28 @@ type BatchStartedData struct {
 	Items []string `json:"items"`
 }
 
-// MergeCandidateData is the payload of merge.candidate.
+// BisectStepData is the payload of bisect.step: the checks of repo's
+// batch failed, and the engine tests the candidate ending at the merge
+// commit Testing to find the first failing item. Good is the last commit
+// known to pass (the old unit branch tip when none has) and Bad the first
+// merge commit known to fail.
+type BisectStepData struct {
+	Repo    string `json:"repo"`
+	Good    string `json:"good"`
+	Bad     string `json:"bad"`
+	Testing string `json:"testing"`
+}
+
+// MergeCandidateData is the payload of merge.candidate: the unit branch of
+// Repo is about to move from Base to Commit, merging Items, each at its own
+// merge commit in Commits (item ID -> commit; an item whose branch added
+// nothing is at the commit before it).
 type MergeCandidateData struct {
-	Repo   string   `json:"repo"`
-	Commit string   `json:"commit"`
-	Items  []string `json:"items"`
+	Repo    string            `json:"repo"`
+	Commit  string            `json:"commit"`
+	Base    string            `json:"base,omitempty"`
+	Items   []string          `json:"items"`
+	Commits map[string]string `json:"commits,omitempty"`
 }
 
 // ItemMergedData is the payload of item.merged.

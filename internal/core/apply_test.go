@@ -305,6 +305,12 @@ func TestTransitions(t *testing.T) {
 			want:    map[string]ItemState{"a": ItemMerging},
 		},
 		{
+			name:    "bisect.step keeps merging",
+			prelude: append(toQueued("a"), batch("lib", "a")),
+			event:   ev(EvBisectStep, "", BisectStepData{Repo: "lib", Good: "t", Bad: "m", Testing: "m"}),
+			want:    map[string]ItemState{"a": ItemMerging},
+		},
+		{
 			name:    "merging to merged makes dependents ready",
 			prelude: append(toQueued("a"), batch("lib", "a")),
 			event:   merged("a"),
@@ -552,6 +558,7 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"batch.started while a batch runs", seq(toQueued("a"), one(batch("lib", "a")), toQueued("y")), batch("lib", "y")},
 		{"batch.started empty", nil, batch("lib")},
 		{"merge.candidate for an item not merging", toQueued("a"), ev(EvMergeCandidate, "", MergeCandidateData{Repo: "lib", Items: []string{"a"}})},
+		{"bisect.step with no batch merging", toQueued("a"), ev(EvBisectStep, "", BisectStepData{Repo: "lib"})},
 		{"item.merged on a queued item", toQueued("a"), merged("a")},
 		{"event for an unknown item", nil, started("zz", 1)},
 		{"item event without an item", nil, finished("")},
