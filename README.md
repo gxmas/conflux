@@ -40,7 +40,11 @@ Set the version string with `make build VERSION=v0.1.0`. It defaults to
 
 ## Design and plan
 
-- [docs/design/](docs/design/): the design documents and the trial log.
+- [docs/design/](docs/design/): the design documents and the trial logs
+  (`TRIAL-LOG.md` for the Pantry trial, `TRIAL-LOG-conflux.md` for
+  building Conflux itself).
+- [docs/replay-pantry-0.8.md](docs/replay-pantry-0.8.md): how to replay the
+  Pantry 0.8 unit with Conflux.
 - [issues/](issues/): the first-version plan. The work is tracked as
   sub-issues of [issue #1](https://github.com/gxmas/conflux/issues/1).
 
