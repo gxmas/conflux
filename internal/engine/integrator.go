@@ -89,6 +89,7 @@ type mergeJob struct {
 	r                *activeRun
 	repo, item       string
 	branch, worktree string // the item's branch and worktree
+	attempt          int    // the item's attempt that finished
 }
 
 // startMergeLocked records batch.started for item alone and merges it in
@@ -99,13 +100,13 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo, item string) error {
 	}
 	st := r.state.Items[item]
 	l.wg.Add(1)
-	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree})
+	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt})
 	return nil
 }
 
-// merge merges j's item, records item.merged or item.failed, schedules
-// again and, once merged, removes the item's worktree. Nothing is recorded
-// once the engine is stopping.
+// merge merges j's item, records item.merged or item.failed (asking about
+// an item out of attempts), schedules again and, once merged, removes the
+// item's worktree. Nothing is recorded once the engine is stopping.
 func (l *runLoop) merge(j mergeJob) {
 	defer l.wg.Done()
 	typ, data, err := l.mergeItem(j)
@@ -120,6 +121,9 @@ func (l *runLoop) merge(j mergeJob) {
 		return
 	}
 	err = j.r.record(typ, j.item, data)
+	if err == nil && typ == core.EvItemFailed {
+		err = l.retryLocked(j.r, j.item)
+	}
 	l.scheduleLocked()
 	l.mu.Unlock()
 	if err != nil {
@@ -136,12 +140,13 @@ func (l *runLoop) merge(j mergeJob) {
 }
 
 // mergeItem merges j's item on the unit branch tip in the integrator's
-// worktree, records merge.candidate and moves the unit branch to the merge
-// commit. When the branch moved meanwhile, it starts again on the new tip.
-// It returns the event that ends the merge: item.merged (at the tip itself
-// when the item's branch adds nothing), or item.failed for a conflict or a
-// git failure. An error means nothing more is to be
-// recorded (the engine is stopping).
+// worktree, runs the candidate's checks, records merge.candidate and moves
+// the unit branch to the merge commit. When the branch moved meanwhile, it
+// starts again on the new tip. It returns the event that ends the merge:
+// item.merged (at the tip itself when the item's branch adds nothing), or
+// item.failed for a conflict, a failed check (with its log) or a git
+// failure. An error means nothing more is to be recorded (the engine is
+// stopping).
 func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 	repo := j.r.unit.Repos[j.repo]
 	g := gitx.Repo{Dir: repo.Path}
@@ -177,8 +182,13 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		if len(res.Conflicts) > 0 {
 			return failed(ConflictReason)
 		}
-		// The candidate's checks go here, holding a heavy slot:
-		// release, err := l.e.AcquireHeavy(l.ctx, ClassMerge, j.r.id, j.item)
+		failure, err := l.checkCandidate(j, integ, tip, res.Commit)
+		if err != nil {
+			return "", nil, err
+		}
+		if failure != nil {
+			return core.EvItemFailed, *failure, nil
+		}
 		if err := l.recordLive(j.r, core.EvMergeCandidate, "", core.MergeCandidateData{
 			Repo: j.repo, Commit: res.Commit, Items: []string{j.item},
 		}); err != nil {

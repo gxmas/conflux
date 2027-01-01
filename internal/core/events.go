@@ -8,6 +8,9 @@ const (
 	EvItemFinished      = "item.finished"       // ItemFinishedData
 	EvItemFailed        = "item.failed"         // ItemFailedData
 	EvItemAsked         = "item.asked"          // ItemAskedData
+	EvCheckStarted      = "check.started"       // CheckStartedData
+	EvCheckPassed       = "check.passed"        // CheckResultData
+	EvCheckFailed       = "check.failed"        // CheckResultData
 	EvVerifyStarted     = "verify.started"      // no payload
 	EvVerifyPassed      = "verify.passed"       // no payload
 	EvVerifyFailed      = "verify.failed"       // VerifyFailedData
@@ -94,6 +97,28 @@ type ItemFailedData struct {
 // ItemAskedData is the payload of item.asked: the item's agent asked a question.
 type ItemAskedData struct {
 	QuestionID string `json:"question_id"`
+}
+
+// Kinds of check the engine runs, in CheckStartedData and CheckResultData.
+const (
+	CheckBuild     = "build"      // the repo profile's build
+	CheckItem      = "check"      // one of the item's own checks
+	CheckTest      = "test"       // the profile's scoped tests, or its full suite when they can't be scoped
+	CheckMergeTest = "merge_test" // the profile's merge test, on a merge candidate
+)
+
+// CheckStartedData is the payload of check.started: the engine runs
+// Command, a check of the given kind, for a verifying or merging item.
+type CheckStartedData struct {
+	Kind    string `json:"kind"`
+	Command string `json:"command"`
+}
+
+// CheckResultData is the payload of check.passed and check.failed. Log is
+// the path of the file holding the check's full output.
+type CheckResultData struct {
+	Kind string `json:"kind"`
+	Log  string `json:"log"`
 }
 
 // VerifyFailedData is the payload of verify.failed.

@@ -112,6 +112,19 @@ func apply(s *RunState, e eventlog.Event) error {
 		st.State = ItemWaiting
 		return nil
 
+	case EvCheckStarted, EvCheckPassed, EvCheckFailed:
+		var err error
+		if e.Type == EvCheckStarted {
+			err = decode(e, &CheckStartedData{})
+		} else {
+			err = decode(e, &CheckResultData{})
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.itemIn(e, ItemVerifying, ItemMerging)
+		return err
+
 	case EvVerifyStarted, EvVerifyPassed:
 		_, err := s.itemIn(e, ItemVerifying)
 		return err

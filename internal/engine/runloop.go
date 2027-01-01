@@ -388,8 +388,9 @@ func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared
 	return a.Start(l.ctx, task)
 }
 
-// wait drains and waits for a session, then records its result and
-// schedules again. Nothing is recorded once the engine is stopping.
+// wait drains and waits for a session, then records its result, retries
+// a failed attempt and schedules again. Nothing is recorded once the
+// engine is stopping.
 func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s agent.Session) {
 	defer l.wg.Done()
 	for range s.Events() {
@@ -403,15 +404,20 @@ func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s
 	if l.closed || r.broken {
 		return
 	}
-	if err := l.finishLocked(r, item, out, wt, exit, werr); err != nil {
+	err := l.finishLocked(r, item, out, wt, exit, werr)
+	if err == nil {
+		// Only a failed attempt leaves the item running.
+		err = l.retryLocked(r, item)
+	}
+	if err != nil {
 		l.e.log.Printf("run %s: item %s attempt %d: %v", r.id, item, attempt, err)
 	}
 	l.scheduleLocked()
 }
 
 // finishLocked reads the attempt's outcome.json: "done" gives item.finished
-// (at the worktree's HEAD) then item.queued, "ask" puts the item in waiting
-// on a question; anything else is item.failed.
+// (at the worktree's HEAD) and starts the item's checks, "ask" puts the
+// item in waiting on a question; anything else is item.failed.
 func (l *runLoop) finishLocked(r *activeRun, item, out, wt string, exit agent.Exit, werr error) error {
 	o, err := readOutcome(out)
 	if err != nil {
@@ -436,9 +442,8 @@ func (l *runLoop) finishLocked(r *activeRun, item, out, wt string, exit agent.Ex
 	if err := r.record(core.EvItemFinished, item, core.ItemFinishedData{Commit: commit}); err != nil {
 		return err
 	}
-	// No checks or verifier yet: a finished item goes straight to the
-	// merge queue.
-	return r.record(core.EvItemQueued, item, nil)
+	l.startChecksLocked(r, item)
+	return nil
 }
 
 // readOutcome reads outcome.json from the attempt folder out. A missing or

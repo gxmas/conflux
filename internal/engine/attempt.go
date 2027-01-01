@@ -38,7 +38,7 @@ func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (pr
 		Reports:     r.reports(home),
 		Profile:     r.profiles[r.unit.Items[si.Item].Repo],
 		Attempt:     si.Attempt,
-		MaxAttempts: r.unit.Settings.Budgets.Attempts,
+		MaxAttempts: maxAttempts(r.unit),
 		TimeLimit:   r.unit.Settings.Budgets.AttemptTime,
 	})
 	promptPath = filepath.Join(out, PromptFile)

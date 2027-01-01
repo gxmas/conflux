@@ -180,7 +180,8 @@ func TestAskWaitsAndAnswerStartsFreshSession(t *testing.T) {
 		}
 	}
 	want := []string{core.EvItemStarted, core.EvItemAsked, core.EvQuestionAsked, core.EvQuestionAnswered,
-		core.EvItemStarted, core.EvItemFinished, core.EvItemQueued, core.EvItemMerged}
+		core.EvItemStarted, core.EvItemFinished, core.EvCheckStarted, core.EvCheckPassed, core.EvItemQueued,
+		core.EvCheckStarted, core.EvCheckPassed, core.EvItemMerged}
 	if got := itemEvents(t, home, runID, "a"); !reflect.DeepEqual(got, want) {
 		t.Errorf("events of a: %v, want %v", got, want)
 	}
