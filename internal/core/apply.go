@@ -303,6 +303,20 @@ func apply(s *RunState, e eventlog.Event) error {
 		}
 		return nil
 
+	case EvItemProposed:
+		var d ItemProposedData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		return s.propose(d)
+
+	case EvItemAdded:
+		var d ItemAddedData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		return s.add(d)
+
 	case EvUnitComplete:
 		if err := s.needFinished(); err != nil {
 			return err
@@ -328,7 +342,19 @@ func (s *RunState) ask(d QuestionAskedData) error {
 	}
 	q := &Question{
 		ID: d.ID, Item: d.Item, Text: d.Text, Options: slices.Clone(d.Options),
-		Recommendation: d.Recommendation, Tried: d.Tried,
+		Recommendation: d.Recommendation, Tried: d.Tried, Proposal: d.Proposal,
+	}
+	if d.Proposal != "" {
+		p, ok := s.Proposals[d.Proposal]
+		switch {
+		case !ok:
+			return fmt.Errorf("unknown proposal %q", d.Proposal)
+		case d.Item != "":
+			return fmt.Errorf("question %q about proposal %q names item %q", d.ID, d.Proposal, d.Item)
+		case p.Added || p.QuestionID != "":
+			return fmt.Errorf("proposal %q is already added or asked about", d.Proposal)
+		}
+		p.QuestionID = d.ID
 	}
 	if d.Item != "" {
 		st, err := s.item(d.Item)
@@ -365,8 +391,9 @@ func (s *RunState) ask(d QuestionAskedData) error {
 
 // CheckAnswer returns the error Apply would give for question.answered
 // with d, or nil when Apply would accept it: the question must exist and be
-// open, and a question about the dependents of a dropped item takes only
-// AnswerDrop or AnswerRunWithout.
+// open, a question about the dependents of a dropped item takes only
+// AnswerDrop or AnswerRunWithout, and a question about a proposal takes
+// only one of its options.
 func (s *RunState) CheckAnswer(d QuestionAnsweredData) error {
 	q, ok := s.Questions[d.ID]
 	if !ok {
@@ -377,6 +404,9 @@ func (s *RunState) CheckAnswer(d QuestionAnsweredData) error {
 	}
 	if q.Dependents && d.Answer != AnswerDrop && d.Answer != AnswerRunWithout {
 		return fmt.Errorf("question %q: answer must be %q or %q", d.ID, AnswerDrop, AnswerRunWithout)
+	}
+	if q.Proposal != "" && !slices.Contains(q.Options, d.Answer) {
+		return fmt.Errorf("question %q: answer must be one of %q", d.ID, q.Options)
 	}
 	return nil
 }
@@ -424,6 +454,51 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 		}
 	}
 	q.Answered, q.Answer, q.Channel = true, d.Answer, d.Channel
+	return nil
+}
+
+// propose records proposal d, or replaces the proposers of the proposal
+// with d's ID and title.
+func (s *RunState) propose(d ItemProposedData) error {
+	if d.ID == "" || d.Title == "" || len(d.By) == 0 {
+		return fmt.Errorf("proposal needs an id, a title and a proposer")
+	}
+	if p := s.ProposalByTitle(d.Title); p != nil && p.ID != d.ID {
+		return fmt.Errorf("proposal %q: title %q is proposal %q", d.ID, d.Title, p.ID)
+	}
+	if p, ok := s.Proposals[d.ID]; ok {
+		if p.Title != d.Title {
+			return fmt.Errorf("proposal %q is titled %q, not %q", d.ID, p.Title, d.Title)
+		}
+		p.By = slices.Clone(d.By)
+		return nil
+	}
+	if _, ok := s.Items[d.ID]; ok {
+		return fmt.Errorf("proposal %q: an item has that ID", d.ID)
+	}
+	s.Proposals[d.ID] = &Proposal{ID: d.ID, Title: d.Title, By: slices.Clone(d.By)}
+	return nil
+}
+
+// add makes proposal d.ID an item of the run, blocked until readiness runs.
+// The unit must hold the item, marked Proposed, and a question about the
+// proposal must have been answered AnswerAccept.
+func (s *RunState) add(d ItemAddedData) error {
+	p, ok := s.Proposals[d.ID]
+	if !ok {
+		return fmt.Errorf("unknown proposal %q", d.ID)
+	}
+	if p.Added {
+		return fmt.Errorf("proposal %q is already added", d.ID)
+	}
+	if q := s.Questions[p.QuestionID]; p.QuestionID != "" && (!q.Answered || q.Answer != AnswerAccept) {
+		return fmt.Errorf("proposal %q: question %q is not answered %q", d.ID, p.QuestionID, AnswerAccept)
+	}
+	if it := s.Unit.Items[d.ID]; it == nil || !it.Proposed {
+		return fmt.Errorf("proposal %q: the unit holds no proposed item with that ID", d.ID)
+	}
+	s.Items[d.ID] = &ItemStatus{State: ItemBlocked}
+	p.Added = true
 	return nil
 }
 

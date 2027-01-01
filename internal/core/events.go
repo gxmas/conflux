@@ -30,6 +30,8 @@ const (
 	EvFinalCheckFailed  = "final_check.failed"  // FinalCheckFailedData
 	EvUnitComplete      = "unit.complete"       // no payload
 	EvSourceChanged     = "source.changed"      // SourceChangedData
+	EvItemProposed      = "item.proposed"       // ItemProposedData
+	EvItemAdded         = "item.added"          // ItemAddedData
 )
 
 // Answers with a fixed meaning in question.answered.
@@ -41,10 +43,15 @@ const (
 //
 // For a question about the dependents of a dropped item: AnswerDrop drops
 // them too, AnswerRunWithout lets them run without it.
+//
+// A question about a proposal takes only one of its options: AnswerAccept
+// lets item.added add the proposal, AnswerReject leaves it out.
 const (
 	AnswerRetry      = "retry"
 	AnswerDrop       = "drop"
 	AnswerRunWithout = "run_without"
+	AnswerAccept     = "accept"
+	AnswerReject     = "reject"
 )
 
 // RunStartedData is the payload of run.started.
@@ -150,10 +157,12 @@ type ItemReworkData struct {
 }
 
 // QuestionAskedData is the payload of question.asked. Item is empty for a
-// question about the whole unit.
+// question about the whole unit. Proposal is set, and Item empty, for a
+// question about whether to add that proposal.
 type QuestionAskedData struct {
 	ID             string   `json:"id"`
 	Item           string   `json:"item,omitempty"`
+	Proposal       string   `json:"proposal,omitempty"`
 	Text           string   `json:"text"`
 	Options        []string `json:"options,omitempty"`
 	Recommendation string   `json:"recommendation,omitempty"`
@@ -185,4 +194,20 @@ type FinalCheckFailedData struct {
 // Apply ignores this event and status only shows a warning.
 type SourceChangedData struct {
 	Items []string `json:"items"`
+}
+
+// ItemProposedData is the payload of item.proposed: a new item proposed by
+// the item agents of By, in the order they proposed it. Proposals with the
+// same title are one proposal: a later event with the same ID and title
+// replaces By.
+type ItemProposedData struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	By    []string `json:"by"`
+}
+
+// ItemAddedData is the payload of item.added: proposal ID joins the run's
+// graph as an item. The unit must already hold the item, marked Proposed.
+type ItemAddedData struct {
+	ID string `json:"id"`
 }

@@ -85,12 +85,15 @@ func (l *runLoop) integrateLocked(byID map[string]*activeRun, c core.Command) {
 	}
 }
 
-// mergeJob is one item to merge into its repo's unit branch.
+// mergeJob is one item to merge into its repo's unit branch. message is
+// taken under l.mu, as an accepted proposal can add to the unit's items
+// while the merge runs.
 type mergeJob struct {
 	r                *activeRun
 	repo, item       string
 	branch, worktree string // the item's branch and worktree
 	attempt          int    // the item's attempt that finished
+	message          string // the merge commit's message
 }
 
 // startMergeLocked records batch.started for item alone and merges it in
@@ -101,7 +104,7 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo, item string) error {
 	}
 	st := r.state.Items[item]
 	l.wg.Add(1)
-	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt})
+	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt, message: mergeMessage(r.unit.Items[item])})
 	return nil
 }
 
@@ -171,7 +174,7 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		if !test.Clean {
 			return failed(ConflictReason)
 		}
-		res, err := gitx.MergeNoFF(integ, j.branch, mergeMessage(j.r.unit.Items[j.item]))
+		res, err := gitx.MergeNoFF(integ, j.branch, j.message)
 		if errors.Is(err, gitx.ErrUpToDate) {
 			// An item finished with --no-change: its branch adds nothing,
 			// so it is merged at the tip with no merge commit.

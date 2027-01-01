@@ -206,3 +206,32 @@ func snapshot(t *testing.T, dir string) map[string]string {
 	}
 	return out
 }
+
+// TestFormatItemRoundTrip: an item written by FormatItem reads back the
+// same through ParseItem, its ID from the file name.
+func TestFormatItemRoundTrip(t *testing.T) {
+	want := &model.Item{
+		ID:        "add-cache",
+		Repo:      "app",
+		Title:     "Add a cache",
+		Spec:      "Cache reads.\n\n## Acceptance\n\n- reads hit the cache",
+		DependsOn: []string{"a", "b"},
+		Checks:    []string{"go test ./cache"},
+	}
+	data, err := FormatItem(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), want.ID+".md")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseItem(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.SpecHash = ""
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseItem = %+v, want %+v\nfile:\n%s", got, want, data)
+	}
+}

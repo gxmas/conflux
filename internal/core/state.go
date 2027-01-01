@@ -85,9 +85,21 @@ type Question struct {
 	// Dependents is true when Item was already dropped when the question was
 	// asked: the question is whether to drop the items that depend on it too.
 	Dependents bool
-	Answered   bool
-	Answer     string
-	Channel    string
+	// Proposal is the proposal the question asks to accept or reject.
+	Proposal string
+	Answered bool
+	Answer   string
+	Channel  string
+}
+
+// Proposal is a new item proposed by item agents during the run.
+type Proposal struct {
+	ID    string
+	Title string
+	By    []string // the items that proposed it, in the order they did
+	// QuestionID is the question about it; "" when it was added without one.
+	QuestionID string
+	Added      bool // item.added was applied
 }
 
 // RunState is the state of one run, rebuilt by applying its events in order.
@@ -97,6 +109,7 @@ type RunState struct {
 	Items     map[string]*ItemStatus
 	Queue     map[string][]string // repo -> queued items, in merge order
 	Questions map[string]*Question
+	Proposals map[string]*Proposal
 	Paused    bool
 	PausedNow bool
 	Cancelled bool
@@ -113,7 +126,8 @@ type RunState struct {
 }
 
 // NewRun returns the starting state of a run of u: items marked done in the
-// unit start "done", the others "blocked", then readiness is applied.
+// unit start "done", items marked proposed get no status (item.added gives
+// them one), the others start "blocked", then readiness is applied.
 func NewRun(runID string, u *model.Unit) *RunState {
 	s := &RunState{
 		RunID:     runID,
@@ -121,10 +135,14 @@ func NewRun(runID string, u *model.Unit) *RunState {
 		Items:     make(map[string]*ItemStatus, len(u.Items)),
 		Queue:     map[string][]string{},
 		Questions: map[string]*Question{},
+		Proposals: map[string]*Proposal{},
 		Merging:   map[string][]string{},
 		Waived:    map[string]bool{},
 	}
 	for id, it := range u.Items {
+		if it.Proposed {
+			continue
+		}
 		st := ItemBlocked
 		if it.Done {
 			st = ItemDone
@@ -133,6 +151,16 @@ func NewRun(runID string, u *model.Unit) *RunState {
 	}
 	s.updateReadiness()
 	return s
+}
+
+// ProposalByTitle returns the proposal titled title, or nil.
+func (s *RunState) ProposalByTitle(title string) *Proposal {
+	for _, p := range s.Proposals {
+		if p.Title == title {
+			return p
+		}
+	}
+	return nil
 }
 
 // depMet reports whether dependency dep of an item is satisfied.

@@ -431,8 +431,9 @@ func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s
 }
 
 // finishLocked reads the attempt's outcome.json: "done" gives item.finished
-// (at the worktree's HEAD) and starts the item's checks, "ask" puts the
-// item in waiting on a question; anything else is item.failed.
+// (at the worktree's HEAD), takes the attempt's proposals and starts the
+// item's checks; "ask" puts the item in waiting on a question; anything
+// else is item.failed.
 func (l *runLoop) finishLocked(r *activeRun, item, out, wt string, exit agent.Exit, werr error) error {
 	o, err := readOutcome(out)
 	if err != nil {
@@ -457,6 +458,7 @@ func (l *runLoop) finishLocked(r *activeRun, item, out, wt string, exit agent.Ex
 	if err := r.record(core.EvItemFinished, item, core.ItemFinishedData{Commit: commit}); err != nil {
 		return err
 	}
+	l.takeProposalsLocked(r, item, out)
 	l.startChecksLocked(r, item)
 	return nil
 }

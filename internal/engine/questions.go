@@ -91,11 +91,13 @@ func (e *Engine) handleAnswer(ctx context.Context, raw json.RawMessage) (any, er
 
 // Answer records answer to question questionID of run runID, given through
 // channel (empty means ChannelCLI), and schedules the run again: an item
-// whose attempt resumes gets its session back when a slot is free. The
-// first answer wins: a question already answered, or one that doesn't
-// exist, gives Accepted false with the reason. It returns an error for
+// whose attempt resumes gets its session back when a slot is free, and a
+// proposal answered accept joins the run's graph. The first answer wins: a
+// question already answered, or one that doesn't exist, gives Accepted
+// false with the reason. It returns an error for
 // missing arguments, for a run this engine process doesn't hold open
-// (wrapping ErrRunNotActive), and when the event can't be recorded.
+// (wrapping ErrRunNotActive), when the event can't be recorded, and when an
+// accepted proposal can't be added (the answer is recorded).
 func (e *Engine) Answer(runID, questionID, answer, channel string) (AnswerData, error) {
 	if runID == "" || questionID == "" || strings.TrimSpace(answer) == "" {
 		return AnswerData{}, errors.New("run ID, question ID and answer are all required")
@@ -119,6 +121,9 @@ func (e *Engine) Answer(runID, questionID, answer, channel string) (AnswerData, 
 		return AnswerData{}, err
 	}
 	l.notify.closed(l.e, runID, questionID)
+	if err := l.answeredProposalLocked(r, q); err != nil {
+		return AnswerData{}, fmt.Errorf("answer recorded, but %w", err)
+	}
 	if st := r.state.Items[q.Item]; st != nil && st.Resume {
 		r.questions.keepAnswered(q.Item, q)
 	}
