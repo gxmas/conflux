@@ -42,11 +42,12 @@ const (
 )
 
 // integratorOutPrefix names the output folders of the integrator sessions
-// on an item's merge, <attempt folder>/<prefix><k>, numbered from 1.
+// on an item's merge, conflict and overlap review alike,
+// <attempt folder>/<prefix><k>, numbered from 1.
 const integratorOutPrefix = "integrator-"
 
 // maxIntegratorSessions is how many integrator sessions may fail on one
-// conflict before it becomes a question.
+// task, a conflict or an overlap review, before it becomes a question.
 const maxIntegratorSessions = 2
 
 // Outcome and resolution kinds the engine acts on.
@@ -66,30 +67,49 @@ const conflictAnswerHelp = "Answer retry to send the item back to its agent, dro
 // session.
 var errStopped = errors.New("the integrator session was stopped by pause now")
 
-// MergeRecord is a merge record, <run>/merges/<n>.json: the conflicts the
-// integrator recorded merging Items into Repo's unit branch, and how it
-// resolved each, or why it could not.
+// MergeRecord is a merge record, <run>/merges/<n>.json: what the
+// integrator did merging Items into Repo's unit branch. Conflicts are the
+// conflicts it recorded, and how it resolved each, or why it could not;
+// empty when the merge had none. Overlap is the overlap review that
+// followed the merge, resolved conflicts or not; nil when there was none.
+// One merge has one record, holding both when it had both.
 type MergeRecord struct {
 	Repo      string                `json:"repo"`
 	Items     []string              `json:"items"`
 	Conflicts []agentcli.Resolution `json:"conflicts"`
+	Overlap   *OverlapReview        `json:"overlap,omitempty"`
+}
+
+// OverlapReview is the overlap review of a merge record: the integrator
+// checked the item against Items, the merged items its report names, and
+// ended with Outcome, "done" or "rework", leaving its report or its notes
+// in its output folder Output.
+type OverlapReview struct {
+	Items   []string `json:"items"`
+	Outcome string   `json:"outcome"`
+	Output  string   `json:"output"`
 }
 
 // resolveConflicts has integrator sessions resolve the conflicts outside
 // owned files of res, the merge of item it on head, after the steps
 // earlier in its batch, left in progress in integ. A session that ends
-// with done and passes checkResolution is committed (commitResolution) and
-// the merge result to go on with is returned. A rework outcome sends the
-// item back (reworkOutcome); an intent resolution, or
-// maxIntegratorSessions failed sessions, become a question; each of these,
-// and a committed resolution, write a merge record. A session "pause now"
-// stopped puts the item back in the queue. Otherwise the outcome returned
-// ends the item's part in its batch. An error means nothing more is to be
-// recorded.
-func (l *runLoop) resolveConflicts(j batchJob, integ, head string, it batchItem, earlier []mergeStep, res gitx.MergeResult) (gitx.MergeResult, *outcome, error) {
+// with done and passes checkResolution is committed (commitResolution):
+// the merge result to go on with and the session's resolutions, for the
+// caller's merge record, are returned. A rework outcome sends the item
+// back (reworkOutcome); an intent resolution, or maxIntegratorSessions
+// failed sessions, become a question; a rework or an intent writes a merge
+// record. A session "pause now" stopped puts the item back in the queue.
+// Otherwise the outcome returned ends the item's part in its batch. An
+// error means nothing more is to be recorded.
+func (l *runLoop) resolveConflicts(j batchJob, integ, head string, it batchItem, earlier []mergeStep, res gitx.MergeResult) (gitx.MergeResult, []agentcli.Resolution, *outcome, error) {
 	prof := j.r.profiles[j.repo]
 	conflicts := slices.DeleteFunc(slices.Clone(res.Conflicts), prof.IsOwned)
 	sides := l.conflictSides(j, it, earlier)
+	hunks, err := gitx.ConflictDiff(integ, conflicts)
+	if err != nil {
+		// The prompt then points the integrator at git status.
+		l.e.log.Printf("run %s: merge of %s: %v", j.r.id, it.id, err)
+	}
 	var failures []string
 	for len(failures) < maxIntegratorSessions {
 		if len(failures) > 0 {
@@ -99,32 +119,32 @@ func (l *runLoop) resolveConflicts(j batchJob, integ, head string, it batchItem,
 				res, err = gitx.MergeNoFF(integ, it.branch, mergeMessage(it.spec))
 			}
 			if err != nil {
-				return res, failedOutcome(it, "merge: "+err.Error()), nil
+				return res, nil, failedOutcome(it, "merge: "+err.Error()), nil
 			}
 		}
-		out, ended, err := l.runIntegrator(j, integ, head, it, conflicts, sides, failures)
+		out, ended, err := l.runIntegrator(j, integ, head, it, prompt.KindConflict, hunks, sides, failures)
 		if errors.Is(err, errStopped) {
-			return res, &outcome{it.id, core.EvItemQueued, nil}, nil
+			return res, nil, queuedOutcome(it), nil
 		}
 		if err != nil {
-			return res, nil, err
+			return res, nil, nil, err
 		}
 		o, oerr := readOutcome(out)
 		resolutions := readResolutions(out)
 		if oerr == nil && o.Kind == outcomeRework {
-			if err := l.writeMergeRecord(j, it, resolutions); err != nil {
-				return res, nil, err
+			if err := l.writeMergeRecord(j, newMergeRecord(j, it, resolutions)); err != nil {
+				return res, nil, nil, err
 			}
 			end, err := l.reworkOutcome(j, it, out)
-			return res, end, err
+			return res, nil, end, err
 		}
 		if intents := intentResolutions(resolutions); len(intents) > 0 {
-			return res, intentQuestion(it, intents), l.writeMergeRecord(j, it, resolutions)
+			return res, nil, intentQuestion(it, intents), l.writeMergeRecord(j, newMergeRecord(j, it, resolutions))
 		}
 		failure := "the integrator ended without conflux-agent done: " + ended
 		if oerr == nil && o.Kind == outcomeDone {
 			if failure, err = l.checkResolution(j, integ, it.id, out, conflicts, resolutions); err != nil {
-				return res, nil, err
+				return res, nil, nil, err
 			}
 		}
 		if failure != "" {
@@ -132,32 +152,27 @@ func (l *runLoop) resolveConflicts(j batchJob, integ, head string, it batchItem,
 			continue
 		}
 		if res, err = commitResolution(integ, prof, mergeMessage(it.spec), res.Conflicts); err != nil {
-			return res, failedOutcome(it, "merge: "+err.Error()), nil
+			return res, nil, failedOutcome(it, "merge: "+err.Error()), nil
 		}
-		return res, nil, l.writeMergeRecord(j, it, resolutions)
+		return res, resolutions, nil, nil
 	}
-	return res, &outcome{it.id, core.EvQuestionAsked, conflictQuestion(it, fmt.Sprintf(
+	return res, nil, &outcome{it.id, core.EvQuestionAsked, mergeQuestion(it, fmt.Sprintf(
 		"The integrator failed %d times to resolve the conflicts merging item %s, in %s.\n%s",
 		len(failures), it.id, strings.Join(conflicts, ", "), conflictAnswerHelp), strings.Join(failures, "\n"))}, nil
 }
 
-// runIntegrator starts an integrator session of kind conflict in integ on
-// conflicts, the files conflicted outside owned files by the merge of item
-// it on head in progress there, registered as the item's live session so
-// "pause now" and "cancel" stop it, waits for it and records its cost
-// (cost.spent). Its prompt has the conflicting hunks, sides, the unit
+// runIntegrator starts an integrator session of kind (prompt.KindConflict
+// or prompt.KindOverlap) in integ, on the merge of item it on head there,
+// registered as the item's live session so "pause now" and "cancel" stop
+// it, waits for it and records its cost (cost.spent). Its prompt has
+// material (the conflicting hunks or the merge's diff), sides, the unit
 // goal, the human's answers to questions about the item, and failures, why
-// the earlier sessions on the conflict failed. It returns the session's
-// output folder and how the session ended; a session that can't start
-// ends that way. It returns errStopped when "pause now" stopped the
-// session; any other error means nothing more is to be recorded.
-func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, conflicts []string, sides []prompt.Side, failures []string) (out, ended string, err error) {
+// the earlier sessions on the task failed. It returns the session's output
+// folder and how the session ended; a session that can't start ends that
+// way. It returns errStopped when "pause now" stopped the session; any
+// other error means nothing more is to be recorded.
+func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, kind, material string, sides []prompt.Side, failures []string) (out, ended string, err error) {
 	r := j.r
-	hunks, err := gitx.ConflictDiff(integ, conflicts)
-	if err != nil {
-		// The prompt then points the integrator at git status.
-		l.e.log.Printf("run %s: merge of %s: %v", r.id, it.id, err)
-	}
 	attempt := AttemptDir(l.e.home, r.id, it.id, it.attempt)
 	out, err = createNext(func(k int) string { return filepath.Join(attempt, fmt.Sprintf("%s%d", integratorOutPrefix, k)) },
 		func(path string) error { return os.Mkdir(path, 0o700) })
@@ -174,7 +189,7 @@ func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, co
 		l.mu.Unlock()
 		return "", "", errStopped
 	}
-	s, err := l.startIntegratorLocked(j, integ, head, out, it, hunks, sides, failures)
+	s, err := l.startIntegratorLocked(j, integ, head, out, it, kind, material, sides, failures)
 	if err == nil {
 		r.addSession(it.id, s)
 	}
@@ -206,7 +221,7 @@ func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, co
 // with the adapter the run's config names, the integrator model, the item
 // policy for integ and the agent environment, with CONFLUX_BASE at head.
 // l.mu must be held.
-func (l *runLoop) startIntegratorLocked(j batchJob, integ, head, out string, it batchItem, hunks string, sides []prompt.Side, failures []string) (agent.Session, error) {
+func (l *runLoop) startIntegratorLocked(j batchJob, integ, head, out string, it batchItem, kind, material string, sides []prompt.Side, failures []string) (agent.Session, error) {
 	r := j.r
 	a, err := l.adapterLocked(r.cfg)
 	if err != nil {
@@ -216,7 +231,7 @@ func (l *runLoop) startIntegratorLocked(j batchJob, integ, head, out string, it 
 	if err != nil {
 		return nil, err
 	}
-	system, text := prompt.IntegratorPrompt(prompt.KindConflict, hunks, sides, r.unit.Goal)
+	system, text := prompt.IntegratorPrompt(kind, material, sides, r.unit.Goal)
 	promptPath, systemPath, err := writePromptFiles(out, system, text+integratorContext(answered(r.state, it.id), failures))
 	if err != nil {
 		return nil, err
@@ -253,7 +268,7 @@ func answered(s *core.RunState, item string) []*core.Question {
 }
 
 // integratorContext is the end of an integrator's prompt: the human's
-// answers to qs, and failures, why the earlier sessions on the conflict
+// answers to qs, and failures, why the earlier sessions on the task
 // failed; "" when there are neither.
 func integratorContext(qs []*core.Question, failures []string) string {
 	var b strings.Builder
@@ -264,7 +279,7 @@ func integratorContext(qs []*core.Question, failures []string) string {
 		}
 	}
 	if len(failures) > 0 {
-		b.WriteString("\n## Earlier sessions on this conflict\n\n")
+		b.WriteString("\n## Earlier sessions on this task\n\n")
 		for i, f := range failures {
 			fmt.Fprintf(&b, "- Session %d failed: %s\n", i+1, f)
 		}
@@ -447,20 +462,25 @@ func intentQuestion(it batchItem, intents []agentcli.Resolution) *outcome {
 		fmt.Fprintf(&b, "- %s: %s\n", r.File, r.Note)
 	}
 	b.WriteString(conflictAnswerHelp)
-	return &outcome{it.id, core.EvQuestionAsked, conflictQuestion(it, b.String(), "")}
+	return &outcome{it.id, core.EvQuestionAsked, mergeQuestion(it, b.String(), "")}
 }
 
-// conflictQuestion is a question about item it's conflicts, with text and
-// tried, answered retry, drop or in the human's words; recordOutcomeLocked
-// gives it its ID.
-func conflictQuestion(it batchItem, text, tried string) core.QuestionAskedData {
+// mergeQuestion is a question about item it's merge, with text and tried,
+// answered retry, drop or in the human's words; recordOutcomeLocked gives
+// it its ID.
+func mergeQuestion(it batchItem, text, tried string) core.QuestionAskedData {
 	return core.QuestionAskedData{Item: it.id, Text: text, Options: []string{core.AnswerRetry, core.AnswerDrop}, Tried: tried}
 }
 
-// writeMergeRecord writes the next merge record of j's run: resolutions,
-// the conflicts the integrator recorded merging item it.
-func (l *runLoop) writeMergeRecord(j batchJob, it batchItem, resolutions []agentcli.Resolution) error {
-	data, err := json.MarshalIndent(MergeRecord{Repo: j.repo, Items: []string{it.id}, Conflicts: resolutions}, "", "  ")
+// newMergeRecord is the merge record of item it of j with conflicts, the
+// conflicts the integrator recorded, and no overlap review.
+func newMergeRecord(j batchJob, it batchItem, conflicts []agentcli.Resolution) MergeRecord {
+	return MergeRecord{Repo: j.repo, Items: []string{it.id}, Conflicts: conflicts}
+}
+
+// writeMergeRecord writes rec as the next merge record of j's run.
+func (l *runLoop) writeMergeRecord(j batchJob, rec MergeRecord) error {
+	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}

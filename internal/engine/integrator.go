@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gxmas/conflux/internal/agentcli"
 	"github.com/gxmas/conflux/internal/config"
 	"github.com/gxmas/conflux/internal/core"
 	"github.com/gxmas/conflux/internal/gitx"
@@ -310,12 +311,14 @@ func (l *runLoop) mergeItems(j batchJob, items []batchItem, integ, tip string) (
 // mergeItem merges item it of j with a merge commit on the candidate at
 // head in the integrator's worktree integ, after the steps earlier in its
 // batch, has the integrator agent resolve conflicts outside owned files
-// (resolveConflicts), handles its owned files (applyOwned), and returns
-// the candidate's new commit: the merge commit, or head when the item's
-// branch adds nothing (it finished with --no-change). It returns the
-// outcome that ends the item's part in the batch instead when it can't
-// merge, possibly leaving a merge in progress. An error means nothing
-// more is to be recorded.
+// (resolveConflicts), handles its owned files (applyOwned), has the
+// integrator review the overlaps its report names (reviewOverlap), and
+// returns the candidate's new commit: the merge commit, or head when the
+// item's branch adds nothing (it finished with --no-change). It returns
+// the outcome that ends the item's part in the batch instead when it
+// can't merge, possibly leaving a merge in progress. A merge with a
+// committed resolution or an overlap review writes one merge record
+// holding both. An error means nothing more is to be recorded.
 func (l *runLoop) mergeItem(j batchJob, integ, head string, it batchItem, earlier []mergeStep) (string, *outcome, error) {
 	res, err := gitx.MergeNoFF(integ, it.branch, mergeMessage(it.spec))
 	if errors.Is(err, gitx.ErrUpToDate) {
@@ -324,17 +327,33 @@ func (l *runLoop) mergeItem(j batchJob, integ, head string, it batchItem, earlie
 	if err != nil {
 		return "", failedOutcome(it, "merge: "+err.Error()), nil
 	}
-	if !onlyOwned(j.r.profiles[j.repo], res.Conflicts) {
+	rec := newMergeRecord(j, it, []agentcli.Resolution{})
+	conflicted := !onlyOwned(j.r.profiles[j.repo], res.Conflicts)
+	if conflicted {
 		var end *outcome
-		if res, end, err = l.resolveConflicts(j, integ, head, it, earlier, res); end != nil || err != nil {
+		if res, rec.Conflicts, end, err = l.resolveConflicts(j, integ, head, it, earlier, res); end != nil || err != nil {
 			return "", end, err
 		}
 	}
 	commit, failure, err := l.applyOwned(j, it, integ, head, res)
-	if failure != nil {
-		return "", &outcome{it.id, core.EvItemFailed, *failure}, err
+	if err != nil {
+		return "", nil, err
 	}
-	return commit, nil, err
+	var end *outcome
+	if failure != nil {
+		end = &outcome{it.id, core.EvItemFailed, *failure}
+	} else if rec.Overlap, end, err = l.reviewOverlap(j, integ, head, commit, it, earlier); err != nil {
+		return "", nil, err
+	}
+	if conflicted || rec.Overlap != nil {
+		if err := l.writeMergeRecord(j, rec); err != nil {
+			return "", nil, err
+		}
+	}
+	if end != nil {
+		return "", end, nil
+	}
+	return commit, nil, nil
 }
 
 // bisect finds the first failing item of steps, whose candidate failed
@@ -404,6 +423,11 @@ func stepItems(steps []mergeStep) []batchItem {
 // failedOutcome is item.failed with reason for it.
 func failedOutcome(it batchItem, reason string) *outcome {
 	return &outcome{it.id, core.EvItemFailed, core.ItemFailedData{Reason: reason}}
+}
+
+// queuedOutcome is item.queued for it.
+func queuedOutcome(it batchItem) *outcome {
+	return &outcome{it.id, core.EvItemQueued, nil}
 }
 
 // failAll returns item.failed with reason for each of items.

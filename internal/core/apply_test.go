@@ -221,6 +221,12 @@ func TestTransitions(t *testing.T) {
 			want:    map[string]ItemState{"a": ItemMerging},
 		},
 		{
+			name:    "overlap.ignored on a merging item",
+			prelude: seq(toQueued("a"), one(batch("lib", "a"))),
+			event:   ev(EvOverlapIgnored, "a", OverlapIgnoredData{Items: []string{"zz"}}),
+			want:    map[string]ItemState{"a": ItemMerging},
+		},
+		{
 			name:    "verifying to queued",
 			prelude: one(started("a", 1), finished("a")),
 			event:   queued("a"),
@@ -557,6 +563,7 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"check.started on a running item", one(started("a", 1)), ev(EvCheckStarted, "a", CheckStartedData{Kind: CheckTest})},
 		{"check.passed on a queued item", toQueued("a"), ev(EvCheckPassed, "a", CheckResultData{Kind: CheckTest})},
 		{"owned.stripped on a queued item", toQueued("a"), ev(EvOwnedStripped, "a", OwnedStrippedData{Repo: "lib"})},
+		{"overlap.ignored on a queued item", toQueued("a"), ev(EvOverlapIgnored, "a", OverlapIgnoredData{Items: []string{"zz"}})},
 		{"verify.passed on a running item", one(started("a", 1)), ev(EvVerifyPassed, "a", nil)},
 		{"verify.failed on a queued item", toQueued("a"), ev(EvVerifyFailed, "a", nil)},
 		{"item.queued on a running item", one(started("a", 1)), queued("a")},
