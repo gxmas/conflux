@@ -24,8 +24,7 @@ import (
 // event of those runs is written under mu, so the engine stays the single
 // writer of each log and each run's state matches its log.
 //
-// Runs restored from disk at Open are not scheduled here yet; restarting
-// them is the reconcile step's job.
+// Unfinished runs restored from disk at Open join it through reconcile.
 type runLoop struct {
 	e *Engine
 
@@ -167,6 +166,16 @@ func (l *runLoop) makeBin(runDir string) error {
 func (l *runLoop) add(r *activeRun) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.addLocked(r); err != nil {
+		return err
+	}
+	l.scheduleLocked()
+	return nil
+}
+
+// addLocked registers r without scheduling. It fails when the engine is
+// stopping or the unit already has an active run. l.mu must be held.
+func (l *runLoop) addLocked(r *activeRun) error {
 	if l.closed {
 		return errors.New("engine is stopping")
 	}
@@ -178,7 +187,6 @@ func (l *runLoop) add(r *activeRun) error {
 	l.e.mu.Lock()
 	l.e.runs[r.id] = r.state
 	l.e.mu.Unlock()
-	l.scheduleLocked()
 	return nil
 }
 
@@ -305,6 +313,7 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 	l.sessions++
 	l.wg.Add(1)
 	go l.wait(r, si.Item, si.Attempt, p.out, p.worktree, s)
+	fault(FaultItemRunning)
 	return nil
 }
 
@@ -317,10 +326,9 @@ type prepared struct {
 	out, prompt, system, transcript string
 }
 
-// prepareLocked returns the item's worktree, creating it on a new item
-// branch at the unit branch tip unless the item already has one, and
-// creates the attempt folder with its prompt and system files. An item
-// branch that exists without its worktree is an error. l.mu must be held.
+// prepareLocked returns the item's worktree, placing it with placeWorktree
+// at the unit branch tip unless the item already has one, and creates the
+// attempt folder with its prompt and system files. l.mu must be held.
 func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, error) {
 	it := r.unit.Items[si.Item]
 	st := r.state.Items[si.Item]
@@ -339,20 +347,8 @@ func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, erro
 		if err != nil {
 			return p, err
 		}
-		p.base = tip
-		exists, err := g.BranchExists(p.branch)
+		p.worktree, p.base, err = placeWorktree(g, p.worktree, p.branch, tip)
 		if err != nil {
-			return p, err
-		}
-		if exists {
-			// Restarting from a branch whose worktree is gone is the
-			// reconcile step's job.
-			return p, fmt.Errorf("branch %s exists but its worktree %s does not", p.branch, p.worktree)
-		}
-		if err := os.MkdirAll(filepath.Dir(p.worktree), 0o700); err != nil {
-			return p, err
-		}
-		if err := g.AddWorktree(p.worktree, p.branch, p.base); err != nil {
 			return p, err
 		}
 	}
@@ -394,6 +390,9 @@ func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared
 	}
 	if err := l.resumeTaskLocked(r, si.Item, &task); err != nil {
 		return nil, fmt.Errorf("cannot pass the answer to the agent: %w", err)
+	}
+	if err := r.resumeInterrupted(si, &task, a.Capabilities()); err != nil {
+		return nil, fmt.Errorf("cannot pass the interrupted session to the agent: %w", err)
 	}
 	return a.Start(l.ctx, task)
 }

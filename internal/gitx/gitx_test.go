@@ -204,6 +204,46 @@ func TestAddWorktreeAndWorktrees(t *testing.T) {
 	}
 }
 
+func TestRecreateWorktree(t *testing.T) {
+	r, base := newRepo(t)
+	tmp := realTemp(t)
+	wt := filepath.Join(tmp, "wt")
+	if err := r.AddWorktree(wt, "item", "main"); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, wt, "c.txt", "c\n", "item work")
+	if err := os.RemoveAll(wt); err != nil {
+		t.Fatal(err)
+	}
+	again := filepath.Join(tmp, "wt-again")
+	if err := r.RecreateWorktree(again, "item", base); err != nil {
+		t.Fatalf("RecreateWorktree: %v", err)
+	}
+	if got := git(t, again, "rev-parse", "HEAD"); got != base {
+		t.Fatalf("recreated worktree HEAD %s, want %s", got, base)
+	}
+	if got := git(t, again, "symbolic-ref", "--short", "HEAD"); got != "item" {
+		t.Fatalf("recreated worktree on %q", got)
+	}
+	list, err := r.Worktrees()
+	if err != nil || len(list) != 2 || list[1].Path != again {
+		t.Fatalf("Worktrees = %+v, %v", list, err)
+	}
+}
+
+func TestMergeBase(t *testing.T) {
+	r, base := newRepo(t)
+	git(t, r.Dir, "branch", "side")
+	commitFile(t, r.Dir, "c.txt", "c\n", "on main")
+	got, err := r.MergeBase("main", "side")
+	if err != nil || got != base {
+		t.Fatalf("MergeBase = %q, %v; want %s", got, err, base)
+	}
+	if _, err := r.MergeBase("main", "nope"); err == nil {
+		t.Fatal("MergeBase with an unknown commit: want error")
+	}
+}
+
 func TestCommonDir(t *testing.T) {
 	r, _ := newRepo(t)
 	wt := filepath.Join(realTemp(t), "wt")

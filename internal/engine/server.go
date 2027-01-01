@@ -3,11 +3,12 @@
 // state. See docs/design/AUTOMATE-WORK-LOCAL-DESIGN.md, sections "1." and
 // "3.".
 //
-// This version holds the lock, restores the state of every run from disk,
-// answers "ping" on the socket, starts runs ("start", in start.go and
-// runloop.go), and merges finished items and completes runs
-// (integrator.go), and pauses, resumes, cancels and cleans runs
-// (controls.go). Later commands register a handler with Handle.
+// This version holds the lock, restores the state of every run from disk
+// and resumes the unfinished ones (reconcile.go), answers "ping" on the
+// socket, starts runs ("start", in start.go and runloop.go), merges
+// finished items and completes runs (integrator.go), and pauses, resumes,
+// cancels and cleans runs (controls.go). Later commands register a handler
+// with Handle.
 package engine
 
 import (
@@ -195,8 +196,9 @@ func readPID(path string) int {
 }
 
 // restoreRuns rebuilds the state of every run under home/runs with
-// core.Restore. A run that can't be restored is logged and skipped; it
-// does not stop the engine.
+// core.Restore, then resumes each unfinished one (reconcile) and watches its
+// unit folder. A run that can't be restored or resumed is logged; it does
+// not stop the engine.
 func (e *Engine) restoreRuns() {
 	ids, err := ListRuns(e.home)
 	if err != nil {
@@ -218,7 +220,13 @@ func (e *Engine) restoreRuns() {
 		e.mu.Lock()
 		e.runs[id] = s
 		e.mu.Unlock()
-		if st := s.UnitState(); st != core.UnitComplete && st != core.UnitCancelled && u.Key != "" {
+		if st := s.UnitState(); st == core.UnitComplete || st == core.UnitCancelled {
+			continue
+		}
+		if err := e.loop.reconcile(id, u, s); err != nil {
+			e.log.Printf("run %s restored but not resumed: %v", id, err)
+		}
+		if u.Key != "" {
 			e.watchUnit(id, u.Key)
 		}
 	}

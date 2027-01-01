@@ -206,6 +206,44 @@ func (r Repo) AddWorktree(path, branch, from string) error {
 	return nil
 }
 
+// RecreateWorktree moves the existing branch to from and checks it out in
+// a new worktree at path, discarding the branch's commits. It first prunes
+// the records of worktrees whose folder is gone, so a branch left checked
+// out in a deleted worktree can be checked out again.
+func (r Repo) RecreateWorktree(path, branch, from string) error {
+	if err := checkArg("worktree path", path); err != nil {
+		return err
+	}
+	if err := checkArg("branch name", branch); err != nil {
+		return err
+	}
+	if err := checkArg("start point", from); err != nil {
+		return err
+	}
+	if _, err := run(r.Dir, "worktree", "prune"); err != nil {
+		return fmt.Errorf("gitx: prune worktrees: %w", err)
+	}
+	if _, err := run(r.Dir, "worktree", "add", "--no-track", "-B", branch, path, from); err != nil {
+		return fmt.Errorf("gitx: add worktree %q on branch %q reset to %q: %w", path, branch, from, err)
+	}
+	return nil
+}
+
+// MergeBase returns the best common ancestor of commits a and b.
+func (r Repo) MergeBase(a, b string) (string, error) {
+	if err := checkArg("commit", a); err != nil {
+		return "", err
+	}
+	if err := checkArg("commit", b); err != nil {
+		return "", err
+	}
+	out, err := run(r.Dir, "merge-base", "--end-of-options", a, b)
+	if err != nil {
+		return "", fmt.Errorf("gitx: merge base of %q and %q: %w", a, b, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // AddDetachedWorktree creates a worktree at path with a detached HEAD at
 // commit.
 func (r Repo) AddDetachedWorktree(path, commit string) error {

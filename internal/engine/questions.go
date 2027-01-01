@@ -243,15 +243,7 @@ func (l *runLoop) resumeTaskLocked(r *activeRun, item string, task *agent.Task) 
 		task.ResumeToken, task.ResumeMessage = token, msg
 		return nil
 	}
-	f, err := os.OpenFile(task.PromptFile, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	_, werr := f.WriteString("\n" + msg)
-	if err := f.Close(); werr == nil {
-		werr = err
-	}
-	return werr
+	return appendFile(task.PromptFile, "\n"+msg)
 }
 
 // signalText describes, per run notification kind, what happened to the
