@@ -166,11 +166,12 @@ func (l *runLoop) verifyChecks(r *activeRun, it *model.Item, st core.ItemStatus)
 }
 
 // checkCandidate resets the integrator's worktree integ to the candidate
-// merging steps on tip, and runs its checks there under a merge-class
-// heavy slot: the profile's build, the checks of each step's item, then
-// the profile's merge test for the files changed since tip. The checks are
-// recorded on the last step's item, with their logs in its attempt
-// folder. It returns the item.failed data of the first failure, or nil
+// merging steps on tip, applies the repo's consumes there (consumeIn),
+// and runs its checks there under a merge-class heavy slot: the profile's
+// build, the checks of each step's item, then the profile's merge test for
+// the files changed since tip. The checks are recorded on the last step's
+// item, with their logs, and those of the consumes commands, in its
+// attempt folder. It returns the item.failed data of the first failure, or nil
 // when all pass. An error means nothing more is to be recorded.
 func (l *runLoop) checkCandidate(j batchJob, integ, tip string, steps []mergeStep) (*core.ItemFailedData, error) {
 	last := steps[len(steps)-1]
@@ -182,13 +183,16 @@ func (l *runLoop) checkCandidate(j batchJob, integ, tip string, steps []mergeSte
 	if err != nil {
 		return &core.ItemFailedData{Reason: "merge: " + err.Error()}, nil
 	}
+	logDir := filepath.Join(AttemptDir(l.e.home, j.r.id, last.item.id, last.item.attempt), MergeChecksDir)
+	if f, err := l.consumeIn(j.r, j.repo, integ, logDir); f != nil || err != nil {
+		return f, err
+	}
 	items := make([]*model.Item, len(steps))
 	for i, s := range steps {
 		items[i] = s.item.spec
 	}
 	test, rerun := candidateTest(gitx.Repo{Dir: integ}, prof, changed, steps)
 	checks := checkList(prof, items, check{kind: core.CheckMergeTest, command: test, rerun: rerun})
-	logDir := filepath.Join(AttemptDir(l.e.home, j.r.id, last.item.id, last.item.attempt), MergeChecksDir)
 	return l.runChecks(j.r, last.item.id, ClassMerge, integ, logDir, checks)
 }
 

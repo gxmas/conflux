@@ -56,6 +56,7 @@ func apply(s *RunState, e eventlog.Event) error {
 		st.State = ItemRunning
 		st.Attempt = d.Attempt
 		st.Worktree, st.Branch, st.BaseCommit = d.Worktree, d.Branch, d.BaseCommit
+		st.Snapshots = d.Snapshots
 		st.Commit = ""
 		st.Resume = false
 		return nil

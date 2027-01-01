@@ -232,6 +232,19 @@ func TrackedChanges(worktree string) ([]string, error) {
 	return uniqueNonEmpty(strings.Split(string(out), "\x00")), nil
 }
 
+// TrackedDiff returns the binary diff of worktree's tracked files against
+// HEAD, staged or not. Untracked files are not in it.
+func TrackedDiff(worktree string) (string, error) {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return "", err
+	}
+	out, err := run(worktree, "diff", "--binary", "--no-color", "--no-ext-diff", "HEAD", "--")
+	if err != nil {
+		return "", fmt.Errorf("gitx: diff of %q: %w", worktree, err)
+	}
+	return string(out), nil
+}
+
 // UntrackedFiles lists the untracked paths of worktree that no ignore rule
 // covers.
 func UntrackedFiles(worktree string) ([]string, error) {

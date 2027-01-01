@@ -411,3 +411,26 @@ func TestCommit(t *testing.T) {
 		t.Error("Commit with nothing staged: want error")
 	}
 }
+
+// TestTrackedDiff: an untracked file leaves the diff empty; editing a
+// tracked file, and editing it again, each change the diff.
+func TestTrackedDiff(t *testing.T) {
+	_, wt := mergeSetup(t)
+	write(t, filepath.Join(wt, "new.txt"), "n\n")
+	clean, err := TrackedDiff(wt)
+	if err != nil || clean != "" {
+		t.Fatalf("TrackedDiff with an untracked file = %q, %v", clean, err)
+	}
+	write(t, filepath.Join(wt, "a.txt"), "edited\n")
+	once, err := TrackedDiff(wt)
+	if err != nil || !strings.Contains(once, "+edited") {
+		t.Fatalf("TrackedDiff after an edit = %q, %v", once, err)
+	}
+	write(t, filepath.Join(wt, "a.txt"), "edited again\n")
+	if twice, err := TrackedDiff(wt); err != nil || twice == once {
+		t.Errorf("TrackedDiff after a second edit = %q, %v", twice, err)
+	}
+	if _, err := TrackedDiff(""); err == nil {
+		t.Error("TrackedDiff of an empty path: no error")
+	}
+}

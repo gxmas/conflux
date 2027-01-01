@@ -458,7 +458,8 @@ func (l *runLoop) recordLive(r *activeRun, typ, item string, data any) error {
 }
 
 // completeRunLocked writes the unit report (WriteReport), records
-// unit.complete and drops the run (dropRunLocked). l.mu must be held.
+// unit.complete, drops the run (dropRunLocked) and removes its snapshot
+// worktrees; failing to remove them is logged. l.mu must be held.
 func (l *runLoop) completeRunLocked(r *activeRun) error {
 	if _, err := WriteReport(r.dir); err != nil {
 		return err
@@ -467,6 +468,9 @@ func (l *runLoop) completeRunLocked(r *activeRun) error {
 		return err
 	}
 	l.dropRunLocked(r)
+	if err := removeRunWorktrees(r.id, r.unit, isSnapshot); err != nil {
+		l.e.log.Printf("run %s: removing snapshots: %v", r.id, err)
+	}
 	l.e.log.Printf("run %s complete", r.id)
 	return nil
 }

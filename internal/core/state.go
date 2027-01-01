@@ -67,8 +67,9 @@ type ItemStatus struct {
 	Branch      string
 	Worktree    string
 	BaseCommit  string
-	Commit      string // from item.finished, then the merge commit from item.merged
-	QuestionID  string // while waiting: the open question
+	Snapshots   []Snapshot // from the latest item.started
+	Commit      string     // from item.finished, then the merge commit from item.merged
+	QuestionID  string     // while waiting: the open question
 	// Resume is true while a ready item waits for a slot to resume its
 	// attempt: it was running when it began waiting, and the answer sends
 	// it back. Its next item.started carries the same attempt.
