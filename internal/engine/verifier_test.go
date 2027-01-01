@@ -262,3 +262,27 @@ func TestRestartRerunsCutShortVerifier(t *testing.T) {
 		t.Errorf("events of a %v, want %v", got, want)
 	}
 }
+
+// TestVerifierCostCounted: the verifier session's cost is added to the
+// run's cost, with the item's own session's.
+func TestVerifierCostCounted(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	_, unit := verifierUnit(t)
+	e := startEngine(t, home, nil)
+	e.RegisterAdapter(fake.Name, &costly{
+		Adapter: fake.New(map[string][]fake.Action{
+			"a/1":        writeA("a\n"),
+			"verifier/a": verdictScript("pass", "- done: met\n"),
+		}),
+		costUSD: 2,
+	})
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := waitEvent(t, home, runID, core.EvUnitComplete)
+	if got := countEvents(events, core.EvCostSpent, "a"); got != 2 {
+		t.Errorf("cost.spent events %d, want 2 (item and verifier)", got)
+	}
+}

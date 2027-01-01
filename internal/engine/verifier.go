@@ -52,8 +52,8 @@ func verifierOn(u *model.Unit) bool {
 // runVerifier records verify.started for item it, whose status was st when
 // it finished and whose checks passed, then runs the verifier session in a
 // detached worktree at st.Commit, registered as the item's live session so
-// "pause now" and "cancel" stop it, and removes that worktree when the
-// session ends. It returns how the session ended, for when it wrote no
+// "pause now" and "cancel" stop it, records the session's cost
+// (cost.spent), and removes that worktree when the session ends. It returns how the session ended, for when it wrote no
 // verdict; a verifier that can't start ends that way too. An error means
 // nothing more is to be recorded; errPausedNow means the run is paused now
 // and the item was put back to verify again on resume.
@@ -89,7 +89,15 @@ func (l *runLoop) runVerifier(r *activeRun, it *model.Item, st core.ItemStatus, 
 	} else {
 		for range s.Events() {
 		}
-		ended = exitSummary(s.Wait())
+		exit, werr := s.Wait()
+		ended = exitSummary(exit, werr)
+		l.mu.Lock()
+		if l.liveLocked(r) {
+			if err := r.spend(item, exit.CostUSD); err != nil {
+				l.e.log.Printf("run %s: verifier of %s: %v", r.id, item, err)
+			}
+		}
+		l.mu.Unlock()
 	}
 	if err := removeVerifyWorktree(g, wt); err != nil {
 		l.e.log.Printf("run %s: verifier of %s: %v", r.id, item, err)
