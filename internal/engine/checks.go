@@ -1,0 +1,266 @@
+package engine
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/gxmas/conflux/internal/core"
+	"github.com/gxmas/conflux/internal/gitx"
+	"github.com/gxmas/conflux/internal/model"
+	"github.com/gxmas/conflux/internal/profile"
+)
+
+// Folders of an attempt folder holding the full output of the checks the
+// engine ran, one <k>.log per check, numbered from 1.
+const (
+	// ChecksDir holds the logs of the verifying step, run in the item's
+	// worktree.
+	ChecksDir = "checks"
+	// MergeChecksDir holds the logs of the checks run on the merge
+	// candidate in the integrator's worktree.
+	MergeChecksDir = "merge-checks"
+)
+
+// DefaultAttempts is the number of attempts an item gets when its unit sets
+// no attempt budget.
+const DefaultAttempts = 3
+
+// targetsPlaceholder, in the profile's scoped test command, is replaced by
+// the test targets, separated by spaces.
+const targetsPlaceholder = "{targets}"
+
+// maxAttempts is the number of attempts each item of u gets.
+func maxAttempts(u *model.Unit) int {
+	if n := u.Settings.Budgets.Attempts; n > 0 {
+		return n
+	}
+	return DefaultAttempts
+}
+
+// check is one command the engine runs, of a kind in core (CheckBuild...).
+type check struct {
+	kind, command string
+}
+
+// checkList is the profile's build, then the item's own checks, then the
+// test command of kind testKind; empty commands are left out.
+func checkList(p *profile.Profile, it *model.Item, testKind, testCommand string) []check {
+	var cs []check
+	if p.Build != "" {
+		cs = append(cs, check{core.CheckBuild, p.Build})
+	}
+	for _, c := range it.Checks {
+		cs = append(cs, check{core.CheckItem, c})
+	}
+	if testCommand != "" {
+		cs = append(cs, check{testKind, testCommand})
+	}
+	return cs
+}
+
+// scopedTestCommand is the command testing the changed files: the scoped
+// test command with their targets, the full suite when a file matches no
+// scope entry, or "" when no file needs a test.
+func scopedTestCommand(p *profile.Profile, changed []string) string {
+	targets, full := p.ScopedTargets(changed)
+	if full {
+		return p.Test.Full
+	}
+	if len(targets) == 0 {
+		return ""
+	}
+	return strings.ReplaceAll(p.Test.Scoped, targetsPlaceholder, strings.Join(targets, " "))
+}
+
+// mergeTestCommand is the profile's merge test for a candidate changing
+// the changed files: the full suite, the scoped tests, or the profile's own
+// command.
+func mergeTestCommand(p *profile.Profile, changed []string) string {
+	switch p.MergeTest {
+	case profile.MergeTestFull:
+		return p.Test.Full
+	case profile.MergeTestScoped:
+		return scopedTestCommand(p, changed)
+	}
+	return p.MergeTest
+}
+
+// startChecksLocked starts the verifying step of item, which item.finished
+// has just moved to verifying. The item keeps its agent slot until the
+// step ends. l.mu must be held.
+func (l *runLoop) startChecksLocked(r *activeRun, item string) {
+	l.sessions++
+	l.wg.Add(1)
+	go l.verify(r, item, *r.state.Items[item])
+}
+
+// verify runs the verifying step of item, whose status was st when it
+// finished, then records item.queued when every check passes or item.failed
+// with the failing check's log, frees the item's agent slot, retries a
+// failed item and schedules again. Nothing is recorded once the engine is
+// stopping.
+func (l *runLoop) verify(r *activeRun, item string, st core.ItemStatus) {
+	defer l.wg.Done()
+	failure, err := l.verifyChecks(r, item, st)
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sessions--
+	if err != nil {
+		l.e.log.Printf("run %s: checks of %s stopped: %v", r.id, item, err)
+		return
+	}
+	if l.closed || r.broken {
+		return
+	}
+	if failure == nil {
+		err = r.record(core.EvItemQueued, item, nil)
+	} else if err = r.record(core.EvItemFailed, item, *failure); err == nil {
+		err = l.retryLocked(r, item)
+	}
+	if err != nil {
+		l.e.log.Printf("run %s: item %s: %v", r.id, item, err)
+	}
+	l.scheduleLocked()
+}
+
+// verifyChecks runs the profile's build, the item's checks and the scoped
+// tests for the files the item changed since its base, in its worktree,
+// under a check-class heavy slot. It returns the item.failed data of the
+// first failure, or nil when all pass. An error means nothing more is to
+// be recorded.
+func (l *runLoop) verifyChecks(r *activeRun, item string, st core.ItemStatus) (*core.ItemFailedData, error) {
+	it := r.unit.Items[item]
+	prof := r.profiles[it.Repo]
+	changed, err := (gitx.Repo{Dir: st.Worktree}).ChangedFiles(st.BaseCommit, st.Commit)
+	if err != nil {
+		return &core.ItemFailedData{Reason: "checks: " + err.Error()}, nil
+	}
+	checks := checkList(prof, it, core.CheckTest, scopedTestCommand(prof, changed))
+	logDir := filepath.Join(AttemptDir(l.e.home, r.id, item, st.Attempt), ChecksDir)
+	return l.runChecks(r, item, ClassCheck, st.Worktree, logDir, checks)
+}
+
+// checkCandidate runs j's checks on the merge candidate, a merge of j's
+// item on tip, in the integrator's worktree integ under a merge-class
+// heavy slot: the profile's build, the item's checks, then the profile's
+// merge test. On a failure it resets integ to tip and returns the
+// item.failed data; it returns nil when all pass. An error means nothing
+// more is to be recorded.
+func (l *runLoop) checkCandidate(j mergeJob, integ, tip, candidate string) (*core.ItemFailedData, error) {
+	it := j.r.unit.Items[j.item]
+	prof := j.r.profiles[j.repo]
+	changed, err := (gitx.Repo{Dir: integ}).ChangedFiles(tip, candidate)
+	if err != nil {
+		return &core.ItemFailedData{Reason: "merge: " + err.Error()}, nil
+	}
+	checks := checkList(prof, it, core.CheckMergeTest, mergeTestCommand(prof, changed))
+	logDir := filepath.Join(AttemptDir(l.e.home, j.r.id, j.item, j.attempt), MergeChecksDir)
+	failure, err := l.runChecks(j.r, j.item, ClassMerge, integ, logDir, checks)
+	if failure == nil || err != nil {
+		return failure, err
+	}
+	if err := gitx.ResetHard(integ, tip); err != nil {
+		l.e.log.Printf("run %s: merge of %s: %v", j.r.id, j.item, err)
+	}
+	return failure, nil
+}
+
+// runChecks runs checks in order in dir under a heavy slot of class, each
+// through sh -c with its full output saved to the next free <k>.log in
+// logDir, and records check.started then check.passed or check.failed for
+// item. It stops at the first failure and returns item.failed data naming
+// the check, with its log as Output; it returns nil when all pass and
+// takes no slot when there are none. An error means nothing more is to be
+// recorded: the engine is stopping, the run is broken, or a log can't be
+// written.
+func (l *runLoop) runChecks(r *activeRun, item, class, dir, logDir string, checks []check) (*core.ItemFailedData, error) {
+	if len(checks) == 0 {
+		return nil, nil
+	}
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		return nil, err
+	}
+	release, err := l.e.AcquireHeavy(l.ctx, class, r.id, item)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	for i, c := range checks {
+		if err := l.recordLive(r, core.EvCheckStarted, item, core.CheckStartedData{Kind: c.kind, Command: c.command}); err != nil {
+			return nil, err
+		}
+		log := filepath.Join(logDir, fmt.Sprintf("%d.log", len(entries)+i+1))
+		passed, err := l.runCommand(dir, c.command, log)
+		if err != nil {
+			return nil, err
+		}
+		result := core.CheckResultData{Kind: c.kind, Log: log}
+		if !passed {
+			if err := l.recordLive(r, core.EvCheckFailed, item, result); err != nil {
+				return nil, err
+			}
+			return &core.ItemFailedData{Reason: fmt.Sprintf("%s failed: %s", c.kind, c.command), Output: log}, nil
+		}
+		if err := l.recordLive(r, core.EvCheckPassed, item, result); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// runCommand runs command through sh -c in dir with the engine's
+// environment, writing its output and, when it fails, the reason to a new
+// file at log. It reports whether the command succeeded. An error means
+// the log couldn't be written or the engine is stopping.
+func (l *runLoop) runCommand(dir, command, log string) (bool, error) {
+	f, err := os.OpenFile(log, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	cmd := exec.CommandContext(l.ctx, "sh", "-c", command)
+	cmd.Dir = dir
+	cmd.Stdout = f
+	cmd.Stderr = f
+	runErr := cmd.Run()
+	if err := l.ctx.Err(); err != nil {
+		return false, err
+	}
+	if runErr == nil {
+		return true, nil
+	}
+	_, err = fmt.Fprintf(f, "\nconflux: %v\n", runErr)
+	return false, err
+}
+
+// retryLocked follows item.failed for item. A running item kept its agent
+// slot, so it gets a fresh agent on its next attempt at once; a ready item
+// waits for core.Decide to start it. Once the item has used all its
+// attempts, it waits on a question instead: retry or drop. l.mu must be
+// held.
+func (l *runLoop) retryLocked(r *activeRun, item string) error {
+	st := r.state.Items[item]
+	if st.State != core.ItemRunning && st.State != core.ItemReady {
+		return nil
+	}
+	if limit := maxAttempts(r.unit); st.Attempt >= limit {
+		return l.raiseQuestionLocked(r, core.QuestionAskedData{
+			ID:      nextQuestionID(r.state),
+			Item:    item,
+			Text:    fmt.Sprintf("Item %s failed attempt %d of %d. Retry it or drop it?", item, st.Attempt, limit),
+			Options: []string{core.AnswerRetry, core.AnswerDrop},
+		})
+	}
+	if st.State == core.ItemReady {
+		return nil
+	}
+	return l.startItemLocked(r, core.StartItem{RunID: r.id, Item: item, Attempt: st.Attempt + 1})
+}

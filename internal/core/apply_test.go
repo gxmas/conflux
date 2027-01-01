@@ -203,6 +203,18 @@ func TestTransitions(t *testing.T) {
 			want:    map[string]ItemState{"a": ItemVerifying},
 		},
 		{
+			name:    "check events stay verifying",
+			prelude: one(started("a", 1), finished("a"), ev(EvCheckStarted, "a", CheckStartedData{Kind: CheckTest, Command: "go test"})),
+			event:   ev(EvCheckFailed, "a", CheckResultData{Kind: CheckTest, Log: "/log"}),
+			want:    map[string]ItemState{"a": ItemVerifying},
+		},
+		{
+			name:    "check events on a merging item",
+			prelude: seq(toQueued("a"), one(batch("lib", "a"), ev(EvCheckStarted, "a", CheckStartedData{Kind: CheckMergeTest, Command: "go test"}))),
+			event:   ev(EvCheckPassed, "a", CheckResultData{Kind: CheckMergeTest, Log: "/log"}),
+			want:    map[string]ItemState{"a": ItemMerging},
+		},
+		{
 			name:    "verifying to queued",
 			prelude: one(started("a", 1), finished("a")),
 			event:   queued("a"),
@@ -474,7 +486,7 @@ func TestTransitions(t *testing.T) {
 		},
 		{
 			name:  "unknown event types are ignored",
-			event: ev("check.started", "a", map[string]string{"kind": "scoped"}),
+			event: ev("future.event", "a", map[string]string{"kind": "x"}),
 			want:  map[string]ItemState{"a": ItemReady},
 		},
 	}
@@ -530,6 +542,8 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"item.rework on a merged item", toMerged("lib", "a"), ev(EvItemRework, "a", nil)},
 		{"item.asked on a verifying item", one(started("a", 1), finished("a")), ev(EvItemAsked, "a", ItemAskedData{QuestionID: "Q-1"})},
 		{"item.asked without question id", one(started("a", 1)), ev(EvItemAsked, "a", nil)},
+		{"check.started on a running item", one(started("a", 1)), ev(EvCheckStarted, "a", CheckStartedData{Kind: CheckTest})},
+		{"check.passed on a queued item", toQueued("a"), ev(EvCheckPassed, "a", CheckResultData{Kind: CheckTest})},
 		{"verify.passed on a running item", one(started("a", 1)), ev(EvVerifyPassed, "a", nil)},
 		{"verify.failed on a queued item", toQueued("a"), ev(EvVerifyFailed, "a", nil)},
 		{"item.queued on a running item", one(started("a", 1)), queued("a")},

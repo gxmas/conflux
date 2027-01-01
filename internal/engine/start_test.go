@@ -258,7 +258,10 @@ func TestStartRunsItemsToMerged(t *testing.T) {
 	for _, ev := range events[1:] {
 		perItem[ev.Item] = append(perItem[ev.Item], ev.Type)
 	}
-	want := []string{core.EvItemStarted, core.EvItemFinished, core.EvItemQueued, core.EvItemMerged}
+	// The profile's full suite runs when the item is verified, then as the
+	// merge test.
+	want := []string{core.EvItemStarted, core.EvItemFinished, core.EvCheckStarted, core.EvCheckPassed, core.EvItemQueued,
+		core.EvCheckStarted, core.EvCheckPassed, core.EvItemMerged}
 	for _, id := range []string{"a", "b"} {
 		if !reflect.DeepEqual(perItem[id], want) {
 			t.Errorf("events of %s: %v, want %v", id, perItem[id], want)
@@ -288,19 +291,15 @@ func TestStartNoOutcomeFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(engine.RunDir(home, runID), core.EventsFile)
-	deadline := time.Now().Add(waitTimeout)
-	for time.Now().Before(deadline) {
-		events, _ := eventlog.ReadAll(path)
-		if n := len(events); n > 0 && events[n-1].Type == core.EvItemFailed {
-			if !strings.Contains(string(events[n-1].Data), "no outcome") {
-				t.Fatalf("item.failed data %s", events[n-1].Data)
+	// The first item.failed is attempt 1's; attempt 2 has no script.
+	for _, ev := range waitEvent(t, home, runID, core.EvItemFailed) {
+		if ev.Type == core.EvItemFailed {
+			if !strings.Contains(string(ev.Data), "no outcome") {
+				t.Fatalf("item.failed data %s", ev.Data)
 			}
 			return
 		}
-		time.Sleep(pollInterval)
 	}
-	t.Fatal("no item.failed")
 }
 
 func TestStartRefusesMissingProfile(t *testing.T) {
