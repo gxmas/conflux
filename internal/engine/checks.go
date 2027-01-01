@@ -96,17 +96,18 @@ func mergeTestCommand(p *profile.Profile, changed []string) string {
 func (l *runLoop) startChecksLocked(r *activeRun, item string) {
 	l.sessions++
 	l.wg.Add(1)
-	go l.verify(r, item, *r.state.Items[item])
+	go l.verify(r, r.unit.Items[item], *r.state.Items[item])
 }
 
-// verify runs the verifying step of item, whose status was st when it
+// verify runs the verifying step of item it, whose status was st when it
 // finished, then records item.queued when every check passes or item.failed
 // with the failing check's log, frees the item's agent slot, retries a
 // failed item and schedules again. Nothing is recorded once the engine is
 // stopping.
-func (l *runLoop) verify(r *activeRun, item string, st core.ItemStatus) {
+func (l *runLoop) verify(r *activeRun, it *model.Item, st core.ItemStatus) {
 	defer l.wg.Done()
-	failure, err := l.verifyChecks(r, item, st)
+	item := it.ID
+	failure, err := l.verifyChecks(r, it, st)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -129,13 +130,13 @@ func (l *runLoop) verify(r *activeRun, item string, st core.ItemStatus) {
 	l.scheduleLocked()
 }
 
-// verifyChecks runs the profile's build, the item's checks and the scoped
-// tests for the files the item changed since its base, in its worktree,
+// verifyChecks runs the profile's build, the checks of item it and the
+// scoped tests for the files it changed since its base, in its worktree,
 // under a check-class heavy slot. It returns the item.failed data of the
 // first failure, or nil when all pass. An error means nothing more is to
 // be recorded.
-func (l *runLoop) verifyChecks(r *activeRun, item string, st core.ItemStatus) (*core.ItemFailedData, error) {
-	it := r.unit.Items[item]
+func (l *runLoop) verifyChecks(r *activeRun, it *model.Item, st core.ItemStatus) (*core.ItemFailedData, error) {
+	item := it.ID
 	prof := r.profiles[it.Repo]
 	changed, err := (gitx.Repo{Dir: st.Worktree}).ChangedFiles(st.BaseCommit, st.Commit)
 	if err != nil {
@@ -153,7 +154,7 @@ func (l *runLoop) verifyChecks(r *activeRun, item string, st core.ItemStatus) (*
 // item.failed data; it returns nil when all pass. An error means nothing
 // more is to be recorded.
 func (l *runLoop) checkCandidate(j mergeJob, integ, tip, candidate string) (*core.ItemFailedData, error) {
-	it := j.r.unit.Items[j.item]
+	it := j.spec
 	prof := j.r.profiles[j.repo]
 	changed, err := (gitx.Repo{Dir: integ}).ChangedFiles(tip, candidate)
 	if err != nil {

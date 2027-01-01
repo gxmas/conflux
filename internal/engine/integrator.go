@@ -91,9 +91,9 @@ func (l *runLoop) integrateLocked(byID map[string]*activeRun, c core.Command) {
 type mergeJob struct {
 	r                *activeRun
 	repo, item       string
-	branch, worktree string // the item's branch and worktree
-	attempt          int    // the item's attempt that finished
-	message          string // the merge commit's message
+	branch, worktree string      // the item's branch and worktree
+	attempt          int         // the item's attempt that finished
+	spec             *model.Item // the item, read under l.mu when the merge starts
 }
 
 // startMergeLocked records batch.started for item alone and merges it in
@@ -104,7 +104,7 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo, item string) error {
 	}
 	st := r.state.Items[item]
 	l.wg.Add(1)
-	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt, message: mergeMessage(r.unit.Items[item])})
+	go l.merge(mergeJob{r: r, repo: repo, item: item, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt, spec: r.unit.Items[item]})
 	return nil
 }
 
@@ -174,7 +174,7 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		if !test.Clean {
 			return failed(ConflictReason)
 		}
-		res, err := gitx.MergeNoFF(integ, j.branch, j.message)
+		res, err := gitx.MergeNoFF(integ, j.branch, mergeMessage(j.spec))
 		if errors.Is(err, gitx.ErrUpToDate) {
 			// An item finished with --no-change: its branch adds nothing,
 			// so it is merged at the tip with no merge commit.
