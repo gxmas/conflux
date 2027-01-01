@@ -6,7 +6,8 @@
 // This version holds the lock, restores the state of every run from disk,
 // answers "ping" on the socket, starts runs ("start", in start.go and
 // runloop.go), and merges finished items and completes runs
-// (integrator.go). Later commands register a handler with Handle.
+// (integrator.go), and pauses, resumes, cancels and cleans runs
+// (controls.go). Later commands register a handler with Handle.
 package engine
 
 import (
@@ -89,6 +90,7 @@ func New(home string, logw io.Writer) *Engine {
 		return rpc.PingData{PID: os.Getpid()}, nil
 	})
 	e.initRuns()
+	e.initControls()
 	e.initHeavy()
 	return e
 }

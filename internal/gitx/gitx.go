@@ -234,6 +234,19 @@ func (r Repo) RemoveWorktree(path string) error {
 	return nil
 }
 
+// ForceRemoveWorktree removes the worktree at path even when it has
+// changes, like `git worktree remove --force`. A worktree whose directory
+// is already gone is unregistered.
+func (r Repo) ForceRemoveWorktree(path string) error {
+	if err := checkArg("worktree path", path); err != nil {
+		return err
+	}
+	if _, err := run(r.Dir, "worktree", "remove", "--force", path); err != nil {
+		return fmt.Errorf("gitx: force remove worktree %q: %w", path, err)
+	}
+	return nil
+}
+
 // Worktrees lists the repository's worktrees in git's order: the main
 // worktree first, then the linked ones (sorted by path in git 2.50).
 func (r Repo) Worktrees() ([]Worktree, error) {
