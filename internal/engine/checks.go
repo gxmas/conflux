@@ -257,7 +257,7 @@ func rerunTargets(g gitx.Repo, p *profile.Profile, it batchItem) (failed, files 
 // runChecks runs checks in order in dir under a heavy slot of class, each
 // through sh -c with its full output saved to the next free <k>.log in
 // logDir, and records check.started then check.passed or check.failed for
-// item. It stops at the first failure and returns item.failed data naming
+// item; checks of the whole run (item "") record no events. It stops at the first failure and returns item.failed data naming
 // the check, with its log as Output; it returns nil when all pass and
 // takes no slot when there are none. An error means nothing more is to be
 // recorded: the engine is stopping, the run is broken, or a log can't be
@@ -278,8 +278,14 @@ func (l *runLoop) runChecks(r *activeRun, item, class, dir, logDir string, check
 		return nil, err
 	}
 	defer release()
+	record := func(typ string, data any) error {
+		if item == "" {
+			return nil
+		}
+		return l.recordLive(r, typ, item, data)
+	}
 	for i, c := range checks {
-		if err := l.recordLive(r, core.EvCheckStarted, item, core.CheckStartedData{Kind: c.kind, Command: c.command, Rerun: c.rerun}); err != nil {
+		if err := record(core.EvCheckStarted, core.CheckStartedData{Kind: c.kind, Command: c.command, Rerun: c.rerun}); err != nil {
 			return nil, err
 		}
 		log := filepath.Join(logDir, fmt.Sprintf("%d.log", len(entries)+i+1))
@@ -289,12 +295,12 @@ func (l *runLoop) runChecks(r *activeRun, item, class, dir, logDir string, check
 		}
 		result := core.CheckResultData{Kind: c.kind, Log: log}
 		if !passed {
-			if err := l.recordLive(r, core.EvCheckFailed, item, result); err != nil {
+			if err := record(core.EvCheckFailed, result); err != nil {
 				return nil, err
 			}
 			return &core.ItemFailedData{Reason: fmt.Sprintf("%s failed: %s", c.kind, c.command), Output: log, Check: c.kind}, nil
 		}
-		if err := l.recordLive(r, core.EvCheckPassed, item, result); err != nil {
+		if err := record(core.EvCheckPassed, result); err != nil {
 			return nil, err
 		}
 	}

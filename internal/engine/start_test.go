@@ -286,7 +286,8 @@ func TestStartRunsItemsToMerged(t *testing.T) {
 			t.Errorf("events of %s: %v, want %v", id, perItem[id], want)
 		}
 	}
-	wantRun := []string{core.EvBatchStarted, core.EvMergeCandidate, core.EvBatchStarted, core.EvMergeCandidate, core.EvUnitComplete}
+	wantRun := []string{core.EvBatchStarted, core.EvMergeCandidate, core.EvBatchStarted, core.EvMergeCandidate,
+		core.EvFinalCheckStarted, core.EvFinalCheckPassed, core.EvUnitComplete}
 	if !reflect.DeepEqual(perItem[""], wantRun) {
 		t.Errorf("run events %v, want %v", perItem[""], wantRun)
 	}

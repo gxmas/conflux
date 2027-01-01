@@ -483,3 +483,30 @@ func TestDiff(t *testing.T) {
 		t.Fatal("Diff with bad ref: want error")
 	}
 }
+
+func TestHunkDiff(t *testing.T) {
+	r, base := newRepo(t)
+	head := commitFile(t, r.Dir, "a.txt", "a\nx\n", "add x")
+	write(t, filepath.Join(r.Dir, "a.txt"), "a\ny\n")
+
+	got, err := r.HunkDiff("a.txt", base, head)
+	if err != nil {
+		t.Fatalf("HunkDiff(base, head): %v", err)
+	}
+	if !strings.Contains(got, "@@ -1,0 +2 @@") || !strings.HasSuffix(got, "\n+x\n") {
+		t.Fatalf("HunkDiff(base, head) = %q, want x added at line 2 with no context", got)
+	}
+	got, err = r.HunkDiff("a.txt", "HEAD")
+	if err != nil {
+		t.Fatalf("HunkDiff(HEAD): %v", err)
+	}
+	if !strings.Contains(got, "@@ -2 +2 @@") || !strings.HasSuffix(got, "\n-x\n+y\n") {
+		t.Fatalf("HunkDiff(HEAD) = %q, want x replaced by y in the working tree", got)
+	}
+	if got, err := r.HunkDiff("b.txt", "HEAD"); err != nil || got != "" {
+		t.Fatalf("HunkDiff of an unchanged file = %q, %v", got, err)
+	}
+	if _, err := r.HunkDiff("a.txt", "-x"); err == nil {
+		t.Fatal("HunkDiff with an option as revision: want error")
+	}
+}

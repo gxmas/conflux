@@ -590,7 +590,7 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"final_check.started with unfinished items", nil, ev(EvFinalCheckStarted, "", nil)},
 		{"final_check.passed without start", allFinished(), ev(EvFinalCheckPassed, "", nil)},
 		{"unit.complete with unfinished items", nil, ev(EvUnitComplete, "", nil)},
-		{"unit.complete after a failed final check", append(allFinished(), ev(EvFinalCheckStarted, "", nil), ev(EvFinalCheckFailed, "", FinalCheckFailedData{Output: "log"})), ev(EvUnitComplete, "", nil)},
+		{"unit.complete after a failed final check", append(allFinished(), ev(EvFinalCheckStarted, "", nil), ev(EvFinalCheckFailed, "", FinalCheckFailedData{Repo: "r", Log: "log"})), ev(EvUnitComplete, "", nil)},
 		{"negative cost", nil, ev(EvCostSpent, "a", CostSpentData{CostUSD: -1})},
 		{"budget.exceeded of an unknown kind", one(started("a", 1)), ev(EvBudgetExceeded, "a", BudgetExceededData{Kind: "tokens"})},
 		{"budget.exceeded on a merged item", toMerged("lib", "a"), ev(EvBudgetExceeded, "a", BudgetExceededData{Kind: BudgetAttempts})},
@@ -668,7 +668,7 @@ func TestUnitStates(t *testing.T) {
 		{"final check running", append(allFinished(), ev(EvFinalCheckStarted, "", nil)), UnitFinalCheck},
 		{
 			"final check failed becomes a question: waiting",
-			append(allFinished(), ev(EvFinalCheckStarted, "", nil), ev(EvFinalCheckFailed, "", FinalCheckFailedData{Output: "log"}), asked("Q-1", "")),
+			append(allFinished(), ev(EvFinalCheckStarted, "", nil), ev(EvFinalCheckFailed, "", FinalCheckFailedData{Repo: "r", Log: "log"}), asked("Q-1", "")),
 			UnitWaiting,
 		},
 		{

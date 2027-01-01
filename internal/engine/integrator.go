@@ -54,9 +54,9 @@ func addIntegrators(home string, cfg *config.Config, runID string, u *model.Unit
 }
 
 // integrateLocked carries out a command of core.Decide other than
-// StartItem: StartMerge merges a batch of a repo's queue. StartFinalCheck
-// and CompleteRun both complete the run, as there is no final check in
-// this version. l.mu must be held.
+// StartItem: StartMerge merges a batch of a repo's queue, StartFinalCheck
+// starts the final check and CompleteRun completes the run. l.mu must be
+// held.
 func (l *runLoop) integrateLocked(byID map[string]*activeRun, c core.Command) {
 	var runID string
 	var do func(*activeRun) error
@@ -66,7 +66,7 @@ func (l *runLoop) integrateLocked(byID map[string]*activeRun, c core.Command) {
 		do = func(r *activeRun) error { return l.startMergeLocked(r, c.Repo, c.Items) }
 	case core.StartFinalCheck:
 		runID = c.RunID
-		do = l.completeRunLocked
+		do = l.startFinalCheckLocked
 	case core.CompleteRun:
 		runID = c.RunID
 		do = l.completeRunLocked

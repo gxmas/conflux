@@ -61,6 +61,7 @@ func TestOwnedChangelogStripped(t *testing.T) {
 	startEngine(t, home, map[string][]fake.Action{
 		"a/1": ownedAttempt(map[string]string{"a.txt": "a\n", "CHANGELOG.md": "edited by the agent\n"},
 			"### CHANGELOG.md\n\n#### Added\n\n- New thing from a"),
+		"integrator/": reviewScript(nil),
 	})
 	runID, err := callStart(t, home, unit)
 	if err != nil {
@@ -106,6 +107,7 @@ func TestOwnedChangelogTwoItems(t *testing.T) {
 			"### CHANGELOG.md\n\n#### Added\n\n- Thing a"),
 		"b/1": ownedAttempt(map[string]string{"b.txt": "b\n", "CHANGELOG.md": "from b\n"},
 			"### CHANGELOG.md\n\n#### Fixed\n\n- Bug b\n\n#### Added\n\n- Thing b"),
+		"integrator/": reviewScript(nil),
 	})
 	runID, err := callStart(t, home, unit)
 	if err != nil {
@@ -197,6 +199,7 @@ owned_files:
 	startEngine(t, home, map[string][]fake.Action{
 		"a/1": ownedAttempt(map[string]string{"a.txt": "a\n"},
 			"### .gitignore\n\nbin/\ntmp/\n\n### `notes/a.txt`\n\nnote from a"),
+		"integrator/": reviewScript(nil),
 	})
 	runID, err := callStart(t, home, unit)
 	if err != nil {

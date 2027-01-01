@@ -321,12 +321,19 @@ func TestDecideFinalCheck(t *testing.T) {
 		t.Fatalf("complete: %v", got)
 	}
 
-	// A failed final check waits for the human.
+	// A failed final check waits for the answer to its question, then
+	// runs again.
 	s2 := core.NewRun("run2", u)
 	decideApply(t, s2, decideEvent(core.EvFinalCheckStarted, "", nil),
-		decideEvent(core.EvFinalCheckFailed, "", core.FinalCheckFailedData{Output: "o"}))
+		decideEvent(core.EvFinalCheckFailed, "", core.FinalCheckFailedData{Repo: "r", Log: "o"}),
+		decideEvent(core.EvQuestionAsked, "", core.QuestionAskedData{ID: "Q-1", Text: "final check failed"}))
 	if got := core.Decide([]*core.RunState{s2}, core.Limits{Agents: 1}, core.Usage{}); len(got) != 0 {
 		t.Fatalf("final check failed: %v", got)
+	}
+	decideApply(t, s2, decideEvent(core.EvQuestionAnswered, "", core.QuestionAnsweredData{ID: "Q-1", Answer: core.AnswerRetry, Channel: "cli"}))
+	got = core.Decide([]*core.RunState{s2}, core.Limits{Agents: 1}, core.Usage{})
+	if !reflect.DeepEqual(got, []core.Command{core.StartFinalCheck{RunID: "run2"}}) {
+		t.Fatalf("final check question answered: %v", got)
 	}
 }
 

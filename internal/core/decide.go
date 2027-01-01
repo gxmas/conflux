@@ -70,7 +70,9 @@ func (CompleteRun) isCommand()     {}
 //     serial_with holds both ways, and items started by this call count as
 //     running;
 //   - StartFinalCheck when every item is finished and no final check has
-//     run, or CompleteRun when it passed.
+//     run or the last one failed, or CompleteRun when it passed. The engine
+//     asks the human about a failed final check, so the unit waits on the
+//     answer before the check runs again.
 //
 // Paused, cancelled and complete runs get nothing ("pause": nothing new
 // starts or merges). Running items whose attempt failed keep their slot and
@@ -99,7 +101,7 @@ func Decide(runs []*RunState, lim Limits, use Usage) []Command {
 		cmds = append(cmds, starts...)
 		if s.UnitState() == UnitFinalCheck {
 			switch s.FinalCheck {
-			case FinalCheckNone:
+			case FinalCheckNone, FinalCheckFailed:
 				cmds = append(cmds, StartFinalCheck{RunID: s.RunID})
 			case FinalCheckPassed:
 				cmds = append(cmds, CompleteRun{RunID: s.RunID})
