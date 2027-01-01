@@ -3,12 +3,15 @@
 // state. See docs/design/AUTOMATE-WORK-LOCAL-DESIGN.md, sections "1." and
 // "3.".
 //
-// This version holds the lock, restores the state of every run from disk
-// and resumes the unfinished ones (reconcile.go), answers "ping" on the
-// socket, starts runs ("start", in start.go and runloop.go), merges
-// finished items and completes runs (integrator.go), and pauses, resumes,
-// cancels and cleans runs (controls.go). Later commands register a handler
-// with Handle.
+// The engine holds the lock, restores every run from disk and resumes the
+// unfinished ones (reconcile.go), serves the rpc commands on the socket
+// (start.go, questions.go, proposals.go, controls.go, slots.go), runs items
+// and their checks and verifier (runloop.go, checks.go, verifier.go),
+// merges them with owned-file handlers, conflict and overlap sessions
+// (integrator.go, owned.go, conflict.go, overlap.go), runs the end-of-run
+// review and final check (finalcheck.go), writes the unit report
+// (report.go) and watches unit folders (watch.go). Commands register a
+// handler with Handle.
 package engine
 
 import (
@@ -65,9 +68,9 @@ type Engine struct {
 	lock *os.File
 	ln   net.Listener
 
-	// AppendEvent, when set, is how the engine writes events it makes
-	// outside the run loop (source.changed) to a run's log. Set it before
-	// Open to the function that appends through the run's open log.
+	// AppendEvent, when set, replaces how the engine writes events it
+	// makes outside the run loop (source.changed) to a run's log; tests
+	// set it. Unset, appendEvent writes through the run loop.
 	AppendEvent AppendFunc
 	watch       watchState
 
@@ -277,11 +280,6 @@ func (e *Engine) handle(ctx context.Context, req rpc.Request) rpc.Response {
 	h := e.handlers[req.Cmd]
 	e.mu.Unlock()
 	if h == nil {
-		for _, r := range rpc.Reserved {
-			if r == req.Cmd {
-				return rpc.Fail(fmt.Errorf("%s: not available in this version", req.Cmd))
-			}
-		}
 		return rpc.Fail(fmt.Errorf("unknown command %q", req.Cmd))
 	}
 	data, err := h(ctx, req.Args)

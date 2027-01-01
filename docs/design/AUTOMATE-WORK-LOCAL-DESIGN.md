@@ -999,7 +999,7 @@ conventions: |                          # optional short notes for agents
 Every channel ends in one engine call, `Answer(question ID, answer,
 channel)`; the first answer wins (question 3).
 
-- **CLI:** `conflux answer Q-12 2`, or free text.
+- **CLI:** `conflux answer <run> Q-12 2`, or free text.
 - **Skill:** calls the CLI.
 - **tuios:** the reply to `ask-human`.
 - **Tracker:** a comment containing `/conflux answer Q-12 <answer>`,

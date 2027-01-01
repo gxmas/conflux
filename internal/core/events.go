@@ -155,7 +155,8 @@ type CheckResultData struct {
 	Log  string `json:"log"`
 }
 
-// VerifyFailedData is the payload of verify.failed.
+// VerifyFailedData is the payload of verify.failed. Findings is the path of
+// the file holding the verifier's findings.
 type VerifyFailedData struct {
 	Findings string `json:"findings"`
 }
@@ -211,7 +212,8 @@ type ItemMergedData struct {
 	Commit string `json:"commit"`
 }
 
-// ItemReworkData is the payload of item.rework.
+// ItemReworkData is the payload of item.rework. Notes is the path of the
+// file holding the integrator's notes for the item.
 type ItemReworkData struct {
 	Notes string `json:"notes"`
 }

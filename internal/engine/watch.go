@@ -29,16 +29,14 @@ import (
 // gives one check.
 var watchDebounce = 100 * time.Millisecond
 
-// AppendFunc writes one event to the log of run runID. The engine is the
-// only writer of a run's log, so the code that holds a run's open
-// eventlog.Log must set Engine.AppendEvent to write through it.
+// AppendFunc writes one event to the log of run runID (Engine.AppendEvent).
 type AppendFunc func(runID, typ, repo, item string, data any) error
 
 // watchState is the engine's set of unit-folder watchers, one per run.
 type watchState struct {
 	mu      sync.Mutex
 	watches map[string]*unitWatch
-	appMu   sync.Mutex // serializes appendOnce
+	appMu   sync.Mutex // serializes appendEvent's appends to logs of runs not in the loop
 }
 
 type unitWatch struct {

@@ -31,9 +31,8 @@ type Response struct {
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
-// Commands. Only CmdPing is served in this version; the others are reserved
-// for later work and the engine answers them with an error until a handler
-// is registered.
+// Commands the engine serves. The heavy-step slot commands are in the
+// engine package (slots.go).
 const (
 	CmdPing           = "ping"
 	CmdStart          = "start"
@@ -44,9 +43,6 @@ const (
 	CmdClean          = "clean"
 	CmdExportProposed = "export-proposed"
 )
-
-// Reserved lists the commands named for later versions.
-var Reserved = []string{CmdStart, CmdAnswer, CmdPause, CmdResume, CmdCancel, CmdClean, CmdExportProposed}
 
 // PingData is the Data of a "ping" response.
 type PingData struct {

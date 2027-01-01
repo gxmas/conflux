@@ -23,7 +23,8 @@ running, so you never need `conflux serve`.
 conflux start --json <unit-folder>
 ```
 
-stdout is `{"run_id": "<run>"}`. Keep the run ID: every other command takes
+stdout is `{"run_id": "<run>", "warnings": []}`; show any warning to the
+person. Keep the run ID: every other command takes
 it. When the engine refuses the unit, stderr lists every problem (a repo
 without a `.conflux.yaml` profile, a dependency cycle, a missing
 acceptance section). Show the list to the person and stop. Don't edit their
@@ -85,6 +86,9 @@ it only when the person asks.
 
 ## Other commands
 
+- `conflux status --report --json <run>` writes the run's unit report
+  (risks, what was built, decisions, conflicts, follow-ups, questions) and
+  prints it; read it to the person when a run completes.
 - `conflux watch --json <run> <item>` follows one item's agent transcript as
   JSON lines until interrupted.
 - `conflux export-proposed --json <run> [--to <dir>]` copies items that

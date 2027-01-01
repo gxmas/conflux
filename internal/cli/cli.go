@@ -34,7 +34,7 @@ func init() {
 	commands = []command{
 		{"answer", "answer a question (answer <run> <question-id> <answer>)", runAnswer},
 		{"cancel", "stop a run, keeping branches and worktrees (cancel <run>)", runCancel},
-		{"clean", "remove a finished or cancelled run's worktrees and state (clean [--yes] <run>)", runClean},
+		{"clean", "remove a complete or cancelled run's worktrees and state (clean [--yes] <run>)", runClean},
 		{"export-proposed", "copy accepted proposals into a unit folder (export-proposed <run> [--to <dir>])", runExportProposed},
 		{"pause", "pause a run; --now stops running agents (pause [--now] <run>)", runPause},
 		{"profile", "draft a repo profile (profile init <repo-dir>)", runProfile},

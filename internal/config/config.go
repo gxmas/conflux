@@ -19,7 +19,7 @@
 //	  integrator: sonnet
 //	  verifier: sonnet
 //	agent: claude
-//	notifiers: [desktop, cli]
+//	notifiers: [desktop]
 package config
 
 import (
