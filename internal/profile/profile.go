@@ -19,6 +19,8 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -47,6 +49,9 @@ const (
 	MergeTestScoped = "scoped"
 )
 
+// DefaultTestPaths is test_paths when the profile doesn't set it.
+var DefaultTestPaths = []string{"test/**", "tests/**", "**/*_test.*", "**/*Spec.hs"}
+
 // OwnedFile is a file the integrator owns: item changes to it are dropped
 // and the handler applies the item's entries instead.
 type OwnedFile struct {
@@ -72,10 +77,18 @@ type Profile struct {
 		Scoped string  `yaml:"scoped"`
 		Scope  []Scope `yaml:"scope"`
 	} `yaml:"test"`
-	MergeTest  string      `yaml:"merge_test"`
-	OwnedFiles []OwnedFile `yaml:"owned_files"`
-	Caches     []string    `yaml:"caches"`
-	Warm       struct {
+	MergeTest string `yaml:"merge_test"`
+	// TestPaths are the globs (doublestar syntax) of test files: an item
+	// back after a failed merge test whose fix changes only these reruns
+	// only the failed and scoped tests.
+	TestPaths []string `yaml:"test_paths"`
+	// FailedTestsRegex finds the names of failed tests in a merge test's
+	// output: its first group, or the whole match when it has none. Empty
+	// means failed tests can't be told, so the full merge test reruns.
+	FailedTestsRegex string      `yaml:"failed_tests_regex"`
+	OwnedFiles       []OwnedFile `yaml:"owned_files"`
+	Caches           []string    `yaml:"caches"`
+	Warm             struct {
 		Copy  []string `yaml:"copy"`
 		Setup string   `yaml:"setup"`
 	} `yaml:"warm"`
@@ -91,16 +104,18 @@ type Profile struct {
 // rawProfile mirrors Profile with pointers so a field absent from a file can
 // be told apart from one set to its zero value.
 type rawProfile struct {
-	Version     *int               `yaml:"version"`
-	Build       *string            `yaml:"build"`
-	Test        *rawTest           `yaml:"test"`
-	MergeTest   *string            `yaml:"merge_test"`
-	OwnedFiles  *[]OwnedFile       `yaml:"owned_files"`
-	Caches      *[]string          `yaml:"caches"`
-	Warm        *rawWarm           `yaml:"warm"`
-	Network     *[]string          `yaml:"network"`
-	Consumes    *map[string]string `yaml:"consumes"`
-	Conventions *string            `yaml:"conventions"`
+	Version          *int               `yaml:"version"`
+	Build            *string            `yaml:"build"`
+	Test             *rawTest           `yaml:"test"`
+	MergeTest        *string            `yaml:"merge_test"`
+	TestPaths        *[]string          `yaml:"test_paths"`
+	FailedTestsRegex *string            `yaml:"failed_tests_regex"`
+	OwnedFiles       *[]OwnedFile       `yaml:"owned_files"`
+	Caches           *[]string          `yaml:"caches"`
+	Warm             *rawWarm           `yaml:"warm"`
+	Network          *[]string          `yaml:"network"`
+	Consumes         *map[string]string `yaml:"consumes"`
+	Conventions      *string            `yaml:"conventions"`
 }
 
 type rawTest struct {
@@ -213,6 +228,46 @@ func (p *Profile) ScopedTargets(changed []string) (targets []string, full bool) 
 	return targets, false
 }
 
+// OnlyTests reports whether every one of the changed files (paths
+// relative to the repo root) matches a glob of TestPaths.
+func (p *Profile) OnlyTests(changed []string) bool {
+	for _, f := range changed {
+		f = cleanPath(f)
+		if !slices.ContainsFunc(p.TestPaths, func(pat string) bool {
+			ok, _ := doublestar.Match(pat, f)
+			return ok
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// FailedTests returns the names FailedTestsRegex finds in a merge test's
+// output, each once, in the order they first appear; nil when the regex
+// is empty, doesn't compile or finds none.
+func (p *Profile) FailedTests(output []byte) []string {
+	if p.FailedTestsRegex == "" {
+		return nil
+	}
+	re, err := regexp.Compile(p.FailedTestsRegex)
+	if err != nil {
+		return nil
+	}
+	group := 0
+	if re.NumSubexp() > 0 {
+		group = 1
+	}
+	var names []string
+	for _, m := range re.FindAllSubmatch(output, -1) {
+		name := string(m[group])
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // IsOwned reports whether path (relative to the repo root) is an owned file.
 // An owned file's path may be a doublestar glob.
 func (p *Profile) IsOwned(file string) bool {
@@ -289,6 +344,8 @@ func overlay(base, over rawProfile) rawProfile {
 	set(&out.Version, over.Version)
 	set(&out.Build, over.Build)
 	set(&out.MergeTest, over.MergeTest)
+	set(&out.TestPaths, over.TestPaths)
+	set(&out.FailedTestsRegex, over.FailedTestsRegex)
 	set(&out.OwnedFiles, over.OwnedFiles)
 	set(&out.Caches, over.Caches)
 	set(&out.Network, over.Network)
@@ -344,19 +401,24 @@ func val[T any](p *T) T {
 // resolve turns the merged raw profile into a Profile, applying defaults.
 func (r rawProfile) resolve() *Profile {
 	p := &Profile{
-		Version:     val(r.Version),
-		Build:       val(r.Build),
-		MergeTest:   val(r.MergeTest),
-		OwnedFiles:  val(r.OwnedFiles),
-		Caches:      val(r.Caches),
-		Network:     val(r.Network),
-		Consumes:    val(r.Consumes),
-		Conventions: val(r.Conventions),
+		Version:          val(r.Version),
+		Build:            val(r.Build),
+		MergeTest:        val(r.MergeTest),
+		TestPaths:        slices.Clone(DefaultTestPaths),
+		FailedTestsRegex: val(r.FailedTestsRegex),
+		OwnedFiles:       val(r.OwnedFiles),
+		Caches:           val(r.Caches),
+		Network:          val(r.Network),
+		Consumes:         val(r.Consumes),
+		Conventions:      val(r.Conventions),
 	}
 	if r.Test != nil {
 		p.Test.Full = val(r.Test.Full)
 		p.Test.Scoped = val(r.Test.Scoped)
 		p.Test.Scope = val(r.Test.Scope)
+	}
+	if r.TestPaths != nil {
+		p.TestPaths = *r.TestPaths
 	}
 	if r.Warm != nil {
 		p.Warm.Copy = val(r.Warm.Copy)
@@ -400,6 +462,14 @@ func (p *Profile) validate() error {
 				add("test.scope[%d].paths: bad glob %q", i, pat)
 			}
 		}
+	}
+	for _, pat := range p.TestPaths {
+		if !doublestar.ValidatePattern(pat) {
+			add("test_paths: bad glob %q", pat)
+		}
+	}
+	if _, err := regexp.Compile(p.FailedTestsRegex); err != nil {
+		add("failed_tests_regex: %v", err)
 	}
 	if p.MergeTest == MergeTestScoped && p.Test.Scoped == "" {
 		add("merge_test: scoped needs test.scoped")

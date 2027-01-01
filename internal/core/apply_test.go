@@ -719,3 +719,30 @@ func TestCheckAnswerMatchesApply(t *testing.T) {
 		})
 	}
 }
+
+// TestFailedMergeTest: item.failed from a merge test, while merging,
+// keeps the commit and log; any later item.failed clears them.
+func TestFailedMergeTest(t *testing.T) {
+	mergeFailed := ev(EvItemFailed, "a", ItemFailedData{Reason: "merge_test failed", Output: "/log", Check: CheckMergeTest})
+	cases := []struct {
+		name   string
+		events []eventlog.Event
+		want   FailedMergeTest
+	}{
+		{"merge test failure", seq(toQueued("a"), one(batch("lib", "a"), mergeFailed)), FailedMergeTest{Commit: "c-a", Log: "/log"}},
+		{"build failure on the candidate", seq(toQueued("a"), one(batch("lib", "a"),
+			ev(EvItemFailed, "a", ItemFailedData{Reason: "build failed", Output: "/log", Check: CheckBuild}))), FailedMergeTest{}},
+		{"merge_test kind while verifying", one(started("a", 1), finished("a"),
+			ev(EvItemFailed, "a", ItemFailedData{Reason: "test failed", Output: "/log", Check: CheckMergeTest})), FailedMergeTest{}},
+		{"later failure clears it", seq(toQueued("a"), one(batch("lib", "a"), mergeFailed, started("a", 2), finished("a"),
+			ev(EvItemFailed, "a", ItemFailedData{Reason: "test failed", Check: CheckTest}))), FailedMergeTest{}},
+		{"next attempt keeps it", seq(toQueued("a"), one(batch("lib", "a"), mergeFailed, started("a", 2), finished("a"))), FailedMergeTest{Commit: "c-a", Log: "/log"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := run(t, c.events).Items["a"].FailedMergeTest; got != c.want {
+				t.Errorf("FailedMergeTest %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}

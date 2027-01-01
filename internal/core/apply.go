@@ -74,20 +74,25 @@ func apply(s *RunState, e eventlog.Event) error {
 		return nil
 
 	case EvItemFailed, EvItemRework:
+		var failed ItemFailedData
+		var err error
 		if e.Type == EvItemFailed {
-			var d ItemFailedData
-			if err := decode(e, &d); err != nil {
-				return err
-			}
+			err = decode(e, &failed)
 		} else {
-			var d ItemReworkData
-			if err := decode(e, &d); err != nil {
-				return err
-			}
+			err = decode(e, &ItemReworkData{})
+		}
+		if err != nil {
+			return err
 		}
 		st, err := s.itemIn(e, ItemRunning, ItemVerifying, ItemQueued, ItemMerging)
 		if err != nil {
 			return err
+		}
+		if e.Type == EvItemFailed {
+			st.FailedMergeTest = FailedMergeTest{}
+			if st.State == ItemMerging && failed.Check == CheckMergeTest {
+				st.FailedMergeTest = FailedMergeTest{Commit: st.Commit, Log: failed.Output}
+			}
 		}
 		s.sendBack(e.Item, st)
 		return nil

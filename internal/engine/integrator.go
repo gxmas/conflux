@@ -91,7 +91,11 @@ type batchItem struct {
 	id               string
 	branch, worktree string      // the item's branch and worktree
 	attempt          int         // the item's attempt that finished
+	commit           string      // the commit that attempt finished at
 	spec             *model.Item // the item
+	// failedTest is the item's last merge test failure, when its latest
+	// item.failed came from one.
+	failedTest core.FailedMergeTest
 }
 
 // batchJob is a batch of a repo's queue to merge into its unit branch, in
@@ -126,7 +130,10 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo string, items []string) er
 	j := batchJob{r: r, repo: repo}
 	for _, id := range items {
 		st := r.state.Items[id]
-		j.items = append(j.items, batchItem{id: id, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt, spec: r.unit.Items[id]})
+		j.items = append(j.items, batchItem{
+			id: id, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt, commit: st.Commit,
+			spec: r.unit.Items[id], failedTest: st.FailedMergeTest,
+		})
 	}
 	l.wg.Add(1)
 	go l.merge(j)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -30,26 +31,30 @@ const (
 // the test targets, separated by spaces.
 const targetsPlaceholder = "{targets}"
 
-// check is one command the engine runs, of a kind in core (CheckBuild...).
+// safeTarget matches the failed test names the rerun rule passes to the
+// scoped test command, which runs through sh -c unquoted.
+var safeTarget = regexp.MustCompile(`^[\w./:@+=-]+$`)
+
+// check is one command the engine runs, of a kind in core (CheckBuild...),
+// with the rerun rule's choice for a merge test (core.RerunFull...).
 type check struct {
-	kind, command string
+	kind, command, rerun string
 }
 
 // checkList is the profile's build, then the own checks of items in
-// order, then the test command of kind testKind; empty commands are left
-// out.
-func checkList(p *profile.Profile, items []*model.Item, testKind, testCommand string) []check {
+// order, then test; checks with an empty command are left out.
+func checkList(p *profile.Profile, items []*model.Item, test check) []check {
 	var cs []check
 	if p.Build != "" {
-		cs = append(cs, check{core.CheckBuild, p.Build})
+		cs = append(cs, check{kind: core.CheckBuild, command: p.Build})
 	}
 	for _, it := range items {
 		for _, c := range it.Checks {
-			cs = append(cs, check{core.CheckItem, c})
+			cs = append(cs, check{kind: core.CheckItem, command: c})
 		}
 	}
-	if testCommand != "" {
-		cs = append(cs, check{testKind, testCommand})
+	if test.command != "" {
+		cs = append(cs, test)
 	}
 	return cs
 }
@@ -65,6 +70,11 @@ func scopedTestCommand(p *profile.Profile, changed []string) string {
 	if len(targets) == 0 {
 		return ""
 	}
+	return scopedCommand(p, targets)
+}
+
+// scopedCommand is the profile's scoped test command run on targets.
+func scopedCommand(p *profile.Profile, targets []string) string {
 	return strings.ReplaceAll(p.Test.Scoped, targetsPlaceholder, strings.Join(targets, " "))
 }
 
@@ -149,7 +159,7 @@ func (l *runLoop) verifyChecks(r *activeRun, it *model.Item, st core.ItemStatus)
 	if err != nil {
 		return nil, &core.ItemFailedData{Reason: "checks: " + err.Error()}, nil
 	}
-	checks := checkList(prof, []*model.Item{it}, core.CheckTest, scopedTestCommand(prof, changed))
+	checks := checkList(prof, []*model.Item{it}, check{kind: core.CheckTest, command: scopedTestCommand(prof, changed)})
 	logDir := filepath.Join(AttemptDir(l.e.home, r.id, item, st.Attempt), ChecksDir)
 	failure, err := l.runChecks(r, item, ClassCheck, st.Worktree, logDir, checks)
 	return checks, failure, err
@@ -176,9 +186,72 @@ func (l *runLoop) checkCandidate(j batchJob, integ, tip string, steps []mergeSte
 	for i, s := range steps {
 		items[i] = s.item.spec
 	}
-	checks := checkList(prof, items, core.CheckMergeTest, mergeTestCommand(prof, changed))
+	test, rerun := candidateTest(gitx.Repo{Dir: integ}, prof, changed, steps)
+	checks := checkList(prof, items, check{kind: core.CheckMergeTest, command: test, rerun: rerun})
 	logDir := filepath.Join(AttemptDir(l.e.home, j.r.id, last.item.id, last.item.attempt), MergeChecksDir)
 	return l.runChecks(j.r, last.item.id, ClassMerge, integ, logDir, checks)
+}
+
+// candidateTest returns the merge test of the candidate merging steps,
+// which changes the changed files, and the rerun rule's choice for it.
+// When no step's item is back after a failed merge test, the rule doesn't
+// apply: it returns the profile's merge test and "". When every step's
+// item is back with a test-only fix (rerunTargets), it returns the scoped
+// test command run on the failed tests plus the scoped targets of the
+// fixes, and core.RerunFailedScoped. Otherwise, or when the fixes' files
+// can't be scoped, it returns the profile's merge test and core.RerunFull.
+func candidateTest(g gitx.Repo, p *profile.Profile, changed []string, steps []mergeStep) (string, string) {
+	full := mergeTestCommand(p, changed)
+	if !slices.ContainsFunc(steps, func(s mergeStep) bool { return s.item.failedTest.Commit != "" }) {
+		return full, ""
+	}
+	var failed, fixed []string
+	for _, s := range steps {
+		names, files, ok := rerunTargets(g, p, s.item)
+		if !ok {
+			return full, core.RerunFull
+		}
+		failed = append(failed, names...)
+		fixed = append(fixed, files...)
+	}
+	scoped, all := p.ScopedTargets(fixed)
+	if all || p.Test.Scoped == "" {
+		return full, core.RerunFull
+	}
+	var targets []string
+	for _, t := range append(failed, scoped...) {
+		if !slices.Contains(targets, t) {
+			targets = append(targets, t)
+		}
+	}
+	return scopedCommand(p, targets), core.RerunFailedScoped
+}
+
+// rerunTargets returns, for item it of a candidate, the tests that failed
+// its last merge test, found in that test's log with the profile's
+// failed_tests_regex, and the files its new commits since then change. ok
+// is false unless it is back after a failed merge test with new commits
+// that change only test files (the profile's test_paths), and the log
+// names at least one failed test, each safe to pass to sh unquoted.
+func rerunTargets(g gitx.Repo, p *profile.Profile, it batchItem) (failed, files []string, ok bool) {
+	prev := it.failedTest
+	if prev.Commit == "" || prev.Commit == it.commit {
+		return nil, nil, false
+	}
+	files, err := g.ChangedFiles(prev.Commit, it.commit)
+	if err != nil || !p.OnlyTests(files) {
+		return nil, nil, false
+	}
+	output, err := os.ReadFile(prev.Log)
+	if err != nil {
+		return nil, nil, false
+	}
+	failed = p.FailedTests(output)
+	unsafe := func(name string) bool { return !safeTarget.MatchString(name) }
+	if len(failed) == 0 || slices.ContainsFunc(failed, unsafe) {
+		return nil, nil, false
+	}
+	return failed, files, true
 }
 
 // runChecks runs checks in order in dir under a heavy slot of class, each
@@ -206,7 +279,7 @@ func (l *runLoop) runChecks(r *activeRun, item, class, dir, logDir string, check
 	}
 	defer release()
 	for i, c := range checks {
-		if err := l.recordLive(r, core.EvCheckStarted, item, core.CheckStartedData{Kind: c.kind, Command: c.command}); err != nil {
+		if err := l.recordLive(r, core.EvCheckStarted, item, core.CheckStartedData{Kind: c.kind, Command: c.command, Rerun: c.rerun}); err != nil {
 			return nil, err
 		}
 		log := filepath.Join(logDir, fmt.Sprintf("%d.log", len(entries)+i+1))
@@ -219,7 +292,7 @@ func (l *runLoop) runChecks(r *activeRun, item, class, dir, logDir string, check
 			if err := l.recordLive(r, core.EvCheckFailed, item, result); err != nil {
 				return nil, err
 			}
-			return &core.ItemFailedData{Reason: fmt.Sprintf("%s failed: %s", c.kind, c.command), Output: log}, nil
+			return &core.ItemFailedData{Reason: fmt.Sprintf("%s failed: %s", c.kind, c.command), Output: log, Check: c.kind}, nil
 		}
 		if err := l.recordLive(r, core.EvCheckPassed, item, result); err != nil {
 			return nil, err
