@@ -303,3 +303,60 @@ func TestResetHard(t *testing.T) {
 		t.Error("ResetHard with an option-like commit: no error")
 	}
 }
+
+// TestRestoreChangesAmend: after a merge, restoring a.txt from the
+// pre-merge commit and adding c.txt shows in TrackedChanges and
+// UntrackedFiles, and Amend folds both into the merge commit, keeping its
+// parents and message.
+func TestRestoreChangesAmend(t *testing.T) {
+	_, wt := mergeSetup(t)
+	before := git(t, wt, "rev-parse", "HEAD")
+	res, err := MergeNoFF(wt, "item", "Merge item")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RestorePaths(wt, before, []string{"a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(wt, "c.txt"), "c\n")
+	tracked, err := TrackedChanges(wt)
+	if err != nil || !reflect.DeepEqual(tracked, []string{"a.txt"}) {
+		t.Fatalf("TrackedChanges = %q, %v", tracked, err)
+	}
+	untracked, err := UntrackedFiles(wt)
+	if err != nil || !reflect.DeepEqual(untracked, []string{"c.txt"}) {
+		t.Fatalf("UntrackedFiles = %q, %v", untracked, err)
+	}
+
+	commit, err := Amend(wt, []string{"a.txt", "c.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commit == res.Commit {
+		t.Error("Amend kept the merge commit")
+	}
+	if got := git(t, wt, "show", "-s", "--format=%P %s", commit); got != git(t, wt, "show", "-s", "--format=%P %s", res.Commit) {
+		t.Errorf("amended commit %q", got)
+	}
+	if got := git(t, wt, "show", commit+":a.txt"); got != "a" {
+		t.Errorf("a.txt = %q, want the pre-merge content", got)
+	}
+	if got := git(t, wt, "show", commit+":c.txt"); got != "c" {
+		t.Errorf("c.txt = %q", got)
+	}
+	if tracked, err := TrackedChanges(wt); err != nil || len(tracked) != 0 {
+		t.Errorf("TrackedChanges after Amend = %q, %v", tracked, err)
+	}
+}
+
+func TestRestorePathsDeletesMissing(t *testing.T) {
+	_, wt := mergeSetup(t)
+	before := git(t, wt, "rev-parse", "HEAD")
+	commitFile(t, wt, "new.txt", "n\n", "add new")
+	if err := RestorePaths(wt, before, []string{"new.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "new.txt")); !os.IsNotExist(err) {
+		t.Errorf("new.txt still there: %v", err)
+	}
+}

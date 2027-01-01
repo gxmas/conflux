@@ -215,6 +215,12 @@ func TestTransitions(t *testing.T) {
 			want:    map[string]ItemState{"a": ItemMerging},
 		},
 		{
+			name:    "owned.stripped on a merging item",
+			prelude: seq(toQueued("a"), one(batch("lib", "a"))),
+			event:   ev(EvOwnedStripped, "a", OwnedStrippedData{Repo: "lib", Files: []string{"CHANGELOG.md"}}),
+			want:    map[string]ItemState{"a": ItemMerging},
+		},
+		{
 			name:    "verifying to queued",
 			prelude: one(started("a", 1), finished("a")),
 			event:   queued("a"),
@@ -550,6 +556,7 @@ func TestImpossibleTransitions(t *testing.T) {
 		{"item.asked without question id", one(started("a", 1)), ev(EvItemAsked, "a", nil)},
 		{"check.started on a running item", one(started("a", 1)), ev(EvCheckStarted, "a", CheckStartedData{Kind: CheckTest})},
 		{"check.passed on a queued item", toQueued("a"), ev(EvCheckPassed, "a", CheckResultData{Kind: CheckTest})},
+		{"owned.stripped on a queued item", toQueued("a"), ev(EvOwnedStripped, "a", OwnedStrippedData{Repo: "lib"})},
 		{"verify.passed on a running item", one(started("a", 1)), ev(EvVerifyPassed, "a", nil)},
 		{"verify.failed on a queued item", toQueued("a"), ev(EvVerifyFailed, "a", nil)},
 		{"item.queued on a running item", one(started("a", 1)), queued("a")},

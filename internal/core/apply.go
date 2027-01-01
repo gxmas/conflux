@@ -125,6 +125,13 @@ func apply(s *RunState, e eventlog.Event) error {
 		_, err = s.itemIn(e, ItemVerifying, ItemMerging)
 		return err
 
+	case EvOwnedStripped:
+		if err := decode(e, &OwnedStrippedData{}); err != nil {
+			return err
+		}
+		_, err := s.itemIn(e, ItemMerging)
+		return err
+
 	case EvVerifyStarted, EvVerifyPassed:
 		_, err := s.itemIn(e, ItemVerifying)
 		return err

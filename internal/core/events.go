@@ -17,6 +17,7 @@ const (
 	EvItemQueued        = "item.queued"         // no payload
 	EvBatchStarted      = "batch.started"       // BatchStartedData
 	EvBisectStep        = "bisect.step"         // BisectStepData
+	EvOwnedStripped     = "owned.stripped"      // OwnedStrippedData
 	EvMergeCandidate    = "merge.candidate"     // MergeCandidateData
 	EvItemMerged        = "item.merged"         // ItemMergedData
 	EvItemRework        = "item.rework"         // ItemReworkData
@@ -150,6 +151,14 @@ type BisectStepData struct {
 	Good    string `json:"good"`
 	Bad     string `json:"bad"`
 	Testing string `json:"testing"`
+}
+
+// OwnedStrippedData is the payload of owned.stripped: the merge of a
+// merging item dropped its changes to Files, integrator-owned files of
+// Repo, before their handlers applied the item's report entries.
+type OwnedStrippedData struct {
+	Repo  string   `json:"repo"`
+	Files []string `json:"files"`
 }
 
 // MergeCandidateData is the payload of merge.candidate: the unit branch of

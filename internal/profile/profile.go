@@ -216,16 +216,24 @@ func (p *Profile) ScopedTargets(changed []string) (targets []string, full bool) 
 // IsOwned reports whether path (relative to the repo root) is an owned file.
 // An owned file's path may be a doublestar glob.
 func (p *Profile) IsOwned(file string) bool {
+	_, ok := p.Owned(file)
+	return ok
+}
+
+// Owned returns the first owned-file entry whose path, a file path or a
+// doublestar glob, matches file (relative to the repo root), and whether
+// there is one.
+func (p *Profile) Owned(file string) (OwnedFile, bool) {
 	file = cleanPath(file)
 	for _, o := range p.OwnedFiles {
 		if o.Path == file {
-			return true
+			return o, true
 		}
 		if ok, _ := doublestar.Match(o.Path, file); ok {
-			return true
+			return o, true
 		}
 	}
-	return false
+	return OwnedFile{}, false
 }
 
 // readFromRef returns FileName's content on ref, and whether it exists.
