@@ -222,3 +222,42 @@ func TestCancelThenClean(t *testing.T) {
 		t.Errorf("runs after clean %v (%v), want %v", ids, err, []string{otherID})
 	}
 }
+
+// TestPausedFailureRetriesOnResume: a's first attempt fails (no outcome)
+// while the run is paused; its next attempt doesn't start until resume,
+// then the unit completes.
+func TestPausedFailureRetriesOnResume(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	repo := newRepo(t, true)
+	unit := newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app"})
+	startEngine(t, home, map[string][]fake.Action{
+		"a/1": {{Sleep: controlSleep}},
+		"a/2": doneScript("a.txt"),
+	})
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, home, runID, core.EvItemStarted)
+	if err := callControl(t, home, rpc.CmdPause, engine.PauseArgs{RunID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, home, runID, core.EvItemFailed)
+	time.Sleep(controlSleep)
+	events, err := eventlog.ReadAll(filepath.Join(engine.RunDir(home, runID), core.EventsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countEvents(events, core.EvItemStarted, "a"); n != 1 {
+		t.Fatalf("a started %d times while paused, want 1:\n%v", n, eventTypes(events))
+	}
+
+	if err := callControl(t, home, rpc.CmdResume, engine.RunArgs{RunID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	events = waitEvent(t, home, runID, core.EvUnitComplete)
+	if n := countEvents(events, core.EvItemStarted, "a"); n != 2 {
+		t.Errorf("a started %d times, want 2:\n%v", n, eventTypes(events))
+	}
+}

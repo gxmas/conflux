@@ -102,7 +102,8 @@ func (e *Engine) Pause(runID string, now bool) error {
 }
 
 // Resume records unit.resumed for paused run runID, restarts the items
-// "pause now" stopped, and schedules the run again. It returns
+// "pause now" stopped, starts the next attempt of items that failed while
+// paused, and schedules the run again. It returns
 // ErrRunNotActive (wrapped) for a run this engine process doesn't
 // schedule, and an error when the run isn't paused or the event can't be
 // recorded.
@@ -121,6 +122,7 @@ func (e *Engine) Resume(runID string) error {
 		return err
 	}
 	l.restartInterruptedLocked(r)
+	l.retryPausedLocked(r)
 	l.scheduleLocked()
 	return nil
 }

@@ -69,6 +69,9 @@ type activeRun struct {
 	// interrupted holds the items whose session "pause now" stopped and
 	// has ended; they restart on resume.
 	interrupted map[string]bool
+	// retryOnResume holds the running items whose attempt failed while the
+	// run was paused; their next attempt starts on resume.
+	retryOnResume map[string]bool
 }
 
 func newRunLoop(e *Engine) *runLoop {

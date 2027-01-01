@@ -2,9 +2,11 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gxmas/conflux/internal/core"
@@ -242,10 +244,10 @@ func (l *runLoop) runCommand(dir, command, log string) (bool, error) {
 }
 
 // retryLocked follows item.failed for item. A running item kept its agent
-// slot, so it gets a fresh agent on its next attempt at once; a ready item
-// waits for core.Decide to start it. Once the item has used all its
-// attempts, it waits on a question instead: retry or drop. l.mu must be
-// held.
+// slot, so it gets a fresh agent on its next attempt at once, or on resume
+// when the run is paused; a ready item waits for core.Decide to start it.
+// Once the item has used all its attempts, it waits on a question instead:
+// retry or drop. l.mu must be held.
 func (l *runLoop) retryLocked(r *activeRun, item string) error {
 	st := r.state.Items[item]
 	if st.State != core.ItemRunning && st.State != core.ItemReady {
@@ -262,5 +264,23 @@ func (l *runLoop) retryLocked(r *activeRun, item string) error {
 	if st.State == core.ItemReady {
 		return nil
 	}
+	if r.state.Paused {
+		if r.retryOnResume == nil {
+			r.retryOnResume = map[string]bool{}
+		}
+		r.retryOnResume[item] = true
+		return nil
+	}
 	return l.startItemLocked(r, core.StartItem{RunID: r.id, Item: item, Attempt: st.Attempt + 1})
+}
+
+// retryPausedLocked starts the next attempt of every item of r whose
+// attempt failed while r was paused. l.mu must be held.
+func (l *runLoop) retryPausedLocked(r *activeRun) {
+	for _, item := range slices.Sorted(maps.Keys(r.retryOnResume)) {
+		delete(r.retryOnResume, item)
+		if err := l.retryLocked(r, item); err != nil {
+			l.e.log.Printf("run %s: retry of item %s: %v", r.id, item, err)
+		}
+	}
 }
