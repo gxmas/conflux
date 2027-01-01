@@ -32,7 +32,7 @@ func turnBatchingOff(t *testing.T, unit string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := strings.Replace(string(doc), "status: ready\n", "status: ready\nsettings:\n  batching: false\n", 1)
+	out := strings.Replace(string(doc), "settings:\n", "settings:\n  batching: false\n", 1)
 	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
 		t.Fatal(err)
 	}
