@@ -29,18 +29,29 @@ var DenyCommands = []string{
 }
 
 // writePrompts writes the attempt's system.md and prompt.md into out, built
-// by prompt.ItemPrompt from the run's state, the reports of finished items
-// and the item's repo profile, and returns their paths.
+// by prompt.ItemPrompt from the run's state, the reports of finished items,
+// the item's repo profile, and the previous attempt's verifier rejection
+// and report, and returns their paths.
 func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (promptPath, systemPath string, err error) {
+	previous := AttemptDir(home, r.id, si.Item, si.Attempt-1)
+	previousReport, _ := os.ReadFile(filepath.Join(previous, agentcli.ReportFile))
 	system, text := prompt.ItemPrompt(prompt.ItemInput{
-		Run:         r.state,
-		Item:        si.Item,
-		Reports:     r.reports(home),
-		Profile:     r.profiles[r.unit.Items[si.Item].Repo],
-		Attempt:     si.Attempt,
-		MaxAttempts: maxAttempts(r.unit),
-		TimeLimit:   r.unit.Settings.Budgets.AttemptTime,
+		Run:             r.state,
+		Item:            si.Item,
+		Reports:         r.reports(home),
+		Profile:         r.profiles[r.unit.Items[si.Item].Repo],
+		Attempt:         si.Attempt,
+		MaxAttempts:     maxAttempts(r.unit),
+		TimeLimit:       r.unit.Settings.Budgets.AttemptTime,
+		PreviousFailure: readRejection(previous),
+		PreviousReport:  string(previousReport),
 	})
+	return writePromptFiles(out, system, text)
+}
+
+// writePromptFiles writes system to system.md and text to prompt.md in out
+// and returns their paths.
+func writePromptFiles(out, system, text string) (promptPath, systemPath string, err error) {
 	promptPath = filepath.Join(out, PromptFile)
 	systemPath = filepath.Join(out, SystemFile)
 	if err := os.WriteFile(systemPath, []byte(system), 0o600); err != nil {
@@ -82,8 +93,14 @@ func itemPolicy(p prepared, prof *profile.Profile, adapterHosts []string) agent.
 	return agent.Policy{
 		WriteDirs:    write,
 		DenyCommands: DenyCommands,
-		AllowHosts:   append(append([]string(nil), adapterHosts...), prof.Network...),
+		AllowHosts:   agentHosts(prof, adapterHosts),
 	}
+}
+
+// agentHosts are the network hosts an agent may reach: the adapter's own
+// and the profile's.
+func agentHosts(prof *profile.Profile, adapterHosts []string) []string {
+	return append(append([]string(nil), adapterHosts...), prof.Network...)
 }
 
 // cacheDir resolves a profile cache path: "~" and absolute paths as they

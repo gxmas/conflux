@@ -100,29 +100,45 @@ func (l *runLoop) startChecksLocked(r *activeRun, item string) {
 }
 
 // verify runs the verifying step of item it, whose status was st when it
-// finished, then records item.queued when every check passes or item.failed
-// with the failing check's log, frees the item's agent slot, retries a
-// failed item and schedules again. Nothing is recorded once the engine is
-// stopping.
+// finished: the checks, then, when they pass and the unit has the
+// verifier on, the verifier (runVerifier, judgeLocked). It records
+// item.queued when all pass, or item.failed with the failing check's log,
+// frees the item's agent slot, retries a failed item and schedules again.
+// A verifier stopped by "pause now" leaves the item verifying, to verify
+// again on resume (interruptedLocked). Nothing is recorded once the engine
+// is stopping or the run left the loop.
 func (l *runLoop) verify(r *activeRun, it *model.Item, st core.ItemStatus) {
 	defer l.wg.Done()
 	item := it.ID
-	failure, err := l.verifyChecks(r, it, st)
+	checks, failure, err := l.verifyChecks(r, it, st)
+	verifier := err == nil && failure == nil && verifierOn(r.unit)
+	var ended string
+	if verifier {
+		ended, err = l.runVerifier(r, it, st, checks)
+	}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sessions--
+	stopped := verifier && r.endSession(item)
 	if err != nil {
-		l.e.log.Printf("run %s: checks of %s stopped: %v", r.id, item, err)
+		l.e.log.Printf("run %s: verifying of %s stopped: %v", r.id, item, err)
 		return
 	}
-	if l.closed || r.broken {
+	if !l.liveLocked(r) {
 		return
 	}
-	if failure == nil {
+	switch {
+	case failure != nil:
+		if err = r.record(core.EvItemFailed, item, *failure); err == nil {
+			err = l.retryLocked(r, item)
+		}
+	case stopped:
+		l.interruptedLocked(r, item)
+	case verifier:
+		err = l.judgeLocked(r, item, st.Attempt, ended)
+	default:
 		err = r.record(core.EvItemQueued, item, nil)
-	} else if err = r.record(core.EvItemFailed, item, *failure); err == nil {
-		err = l.retryLocked(r, item)
 	}
 	if err != nil {
 		l.e.log.Printf("run %s: item %s: %v", r.id, item, err)
@@ -132,19 +148,20 @@ func (l *runLoop) verify(r *activeRun, it *model.Item, st core.ItemStatus) {
 
 // verifyChecks runs the profile's build, the checks of item it and the
 // scoped tests for the files it changed since its base, in its worktree,
-// under a check-class heavy slot. It returns the item.failed data of the
-// first failure, or nil when all pass. An error means nothing more is to
-// be recorded.
-func (l *runLoop) verifyChecks(r *activeRun, it *model.Item, st core.ItemStatus) (*core.ItemFailedData, error) {
+// under a check-class heavy slot. It returns the checks it ran, and the
+// item.failed data of the first failure or nil when all pass. An error
+// means nothing more is to be recorded.
+func (l *runLoop) verifyChecks(r *activeRun, it *model.Item, st core.ItemStatus) ([]check, *core.ItemFailedData, error) {
 	item := it.ID
 	prof := r.profiles[it.Repo]
 	changed, err := (gitx.Repo{Dir: st.Worktree}).ChangedFiles(st.BaseCommit, st.Commit)
 	if err != nil {
-		return &core.ItemFailedData{Reason: "checks: " + err.Error()}, nil
+		return nil, &core.ItemFailedData{Reason: "checks: " + err.Error()}, nil
 	}
 	checks := checkList(prof, it, core.CheckTest, scopedTestCommand(prof, changed))
 	logDir := filepath.Join(AttemptDir(l.e.home, r.id, item, st.Attempt), ChecksDir)
-	return l.runChecks(r, item, ClassCheck, st.Worktree, logDir, checks)
+	failure, err := l.runChecks(r, item, ClassCheck, st.Worktree, logDir, checks)
+	return checks, failure, err
 }
 
 // checkCandidate runs j's checks on the merge candidate, a merge of j's
