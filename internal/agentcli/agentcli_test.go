@@ -233,6 +233,21 @@ func TestDoneRefusesUncommittedChanges(t *testing.T) {
 	noOutcome(t, s.out)
 }
 
+// TestDoneIntegratorSkipsCommitCheck: the integrator's resolution is left
+// uncommitted, with no commits since the base, and done accepts it.
+func TestDoneIntegratorSkipsCommitCheck(t *testing.T) {
+	s := newSession(t)
+	t.Setenv(EnvRole, "integrator")
+	s.write("a.txt", "resolved\n")
+	propose(t, "Add retries")
+	if code, _, stderr := run("done", "--report", file(t, "r.md", goodReport)); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if o := readOutcome(t, s.out); o.Kind != "done" {
+		t.Errorf("outcome = %+v", o)
+	}
+}
+
 func TestDoneRefusesZeroCommits(t *testing.T) {
 	s := newSession(t)
 	propose(t, "Add retries")
@@ -507,6 +522,45 @@ func TestVerdictRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			code, _, stderr := run(append([]string{"verdict"}, c.args...)...)
+			wantRefusal(t, code, stderr, c.want)
+		})
+	}
+	noOutcome(t, s.out)
+}
+
+// ---- rework ----
+
+func TestRework(t *testing.T) {
+	s := newSession(t)
+	code, stdout, stderr := run("rework", "--notes", file(t, "notes.md", "- rename Foo to Bar\n"))
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if strings.TrimSpace(stdout) != ReworkReply {
+		t.Errorf("stdout = %q", stdout)
+	}
+	if o := readOutcome(t, s.out); o.Kind != "rework" || o.Notes != NotesFile {
+		t.Errorf("outcome = %+v", o)
+	}
+	if got, _ := os.ReadFile(filepath.Join(s.out, NotesFile)); string(got) != "- rename Foo to Bar\n" {
+		t.Errorf("notes.md = %q", got)
+	}
+}
+
+func TestReworkRefusals(t *testing.T) {
+	s := newSession(t)
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no notes", nil, "--notes is required"},
+		{"empty notes", []string{"--notes", file(t, "n.md", " \n")}, "is empty"},
+		{"extra argument", []string{"--notes", file(t, "n.md", "x\n"), "now"}, `unexpected argument "now"`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, _, stderr := run(append([]string{"rework"}, c.args...)...)
 			wantRefusal(t, code, stderr, c.want)
 		})
 	}

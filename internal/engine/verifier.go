@@ -234,10 +234,3 @@ func readVerdict(out string) (verdict, findings string) {
 	}
 	return o.Verdict, string(data)
 }
-
-// readRejection returns what RejectionFile holds in the attempt folder
-// dir, or "" when it has none.
-func readRejection(dir string) string {
-	data, _ := os.ReadFile(filepath.Join(dir, RejectionFile))
-	return string(data)
-}

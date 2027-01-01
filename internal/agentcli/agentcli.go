@@ -5,9 +5,10 @@
 //
 // Files written into $CONFLUX_OUT:
 //
-//	outcome.json       {"kind":"done"|"ask"|"verdict", ...}; the last call wins
+//	outcome.json       {"kind":"done"|"ask"|"verdict"|"rework", ...}; the last call wins
 //	report.md          the item report (done)
 //	findings.md        the verifier's findings (verdict)
+//	notes.md           the integrator's notes for the item agent (rework)
 //	proposals/<n>.md   proposed items: front matter (title, repo, depends_on), body spec
 //	resolutions.jsonl  one {"file","kind","note"} line per resolved conflict
 package agentcli
@@ -24,13 +25,17 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/gxmas/conflux/internal/agent"
 )
 
-// Environment variables the engine sets for every agent session.
+// Environment variables the engine sets for every agent session, but
+// EnvRole, set only for integrator sessions.
 const (
 	EnvOut      = "CONFLUX_OUT"      // the attempt's output folder
 	EnvWorktree = "CONFLUX_WORKTREE" // the item's worktree
 	EnvBase     = "CONFLUX_BASE"     // the commit the item started from
+	EnvRole     = "CONFLUX_ROLE"     // the session's agent.Role
 )
 
 // Output file names inside $CONFLUX_OUT.
@@ -38,6 +43,7 @@ const (
 	OutcomeFile     = "outcome.json"
 	ReportFile      = "report.md"
 	FindingsFile    = "findings.md"
+	NotesFile       = "notes.md"
 	ProposalsDir    = "proposals"
 	ResolutionsFile = "resolutions.jsonl"
 )
@@ -54,10 +60,13 @@ var RequiredSections = []string{
 // AskReply is what ask prints after recording a question.
 const AskReply = "Question recorded. End your session now."
 
+// ReworkReply is what rework prints after recording the notes.
+const ReworkReply = "Rework recorded. End your session now."
+
 // Outcome is the content of outcome.json. Fields not used by a kind are
 // left out.
 type Outcome struct {
-	Kind string `json:"kind"` // "done", "ask" or "verdict" ("rework" is added later)
+	Kind string `json:"kind"` // "done", "ask", "verdict" or "rework"
 
 	// done
 	Report   string `json:"report,omitempty"`
@@ -73,6 +82,9 @@ type Outcome struct {
 	// verdict
 	Verdict  string `json:"verdict,omitempty"` // "pass" or "fail"
 	Findings string `json:"findings,omitempty"`
+
+	// rework
+	Notes string `json:"notes,omitempty"`
 }
 
 // Resolution is one line of resolutions.jsonl.
@@ -110,6 +122,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		err = runResolve(args[1:], stdout, stderr)
 	case "verdict":
 		err = runVerdict(args[1:], stdout, stderr)
+	case "rework":
+		err = runRework(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return 0
@@ -142,6 +156,8 @@ commands:
       record how a merge conflict was resolved (integrator)
   verdict pass|fail --findings <file>
       record the verifier's verdict
+  rework --notes <file>
+      send the item back to its agent with notes, then end the session (integrator)
 `)
 }
 
@@ -270,7 +286,8 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !*noChange {
+	// The integrator leaves its resolution uncommitted; the engine commits it.
+	if !*noChange && os.Getenv(EnvRole) != string(agent.RoleIntegrator) {
 		if err := checkCommits(); err != nil {
 			return err
 		}
@@ -705,5 +722,31 @@ func runVerdict(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "Verdict recorded: %s.\n", verdict)
+	return nil
+}
+
+// ---- rework ----
+
+func runRework(args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("rework", stderr)
+	notes := fs.String("notes", "", "path of the notes for the item's agent (Markdown)")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	data, err := readInput("notes", *notes)
+	if err != nil {
+		return err
+	}
+	dir, err := outDir()
+	if err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(dir, NotesFile), data); err != nil {
+		return err
+	}
+	if err := writeOutcome(dir, Outcome{Kind: "rework", Notes: NotesFile}); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, ReworkReply)
 	return nil
 }

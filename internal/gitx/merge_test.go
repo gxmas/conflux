@@ -175,6 +175,36 @@ func TestMergeNoFFConflictThenCommitMerge(t *testing.T) {
 	}
 }
 
+// TestConflictDiffThenStage: ConflictDiff shows a conflicted path's
+// markers, and Stage marks it resolved so CommitMerge can commit.
+func TestConflictDiffThenStage(t *testing.T) {
+	r, wt := mergeSetup(t)
+	commitFile(t, wt, "a.txt", "unit\n", "unit edits a")
+	res, err := MergeNoFF(wt, "item", "Merge item")
+	if err != nil || len(res.Conflicts) != 1 {
+		t.Fatalf("MergeNoFF = %+v, %v; want a conflict", res, err)
+	}
+	diff, err := ConflictDiff(wt, res.Conflicts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"diff --cc a.txt", "<<<<<<< HEAD", "unit", ">>>>>>> item"} {
+		if !strings.Contains(diff, want) {
+			t.Errorf("ConflictDiff lacks %q:\n%s", want, diff)
+		}
+	}
+	write(t, filepath.Join(wt, "a.txt"), "both\n")
+	if err := Stage(wt, res.Conflicts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CommitMerge(wt, "Merge item"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, r.Dir, "show", "unit:a.txt"); got != "both" {
+		t.Errorf("a.txt on unit = %q", got)
+	}
+}
+
 func TestMergeNoFFConflictThenAbort(t *testing.T) {
 	r, wt := mergeSetup(t)
 	unitBefore := commitFile(t, wt, "a.txt", "unit\n", "unit edits a")

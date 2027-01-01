@@ -25,10 +25,6 @@ const (
 	ReportFile = "report.md"
 )
 
-// ConflictReason is the item.failed reason of an item whose merge
-// conflicts with the unit branch.
-const ConflictReason = "conflict"
-
 // errNotRecorded is returned by recordLive when the engine is stopping,
 // the run is broken or it left the loop, so nothing more is recorded for
 // the run.
@@ -90,6 +86,7 @@ func (l *runLoop) integrateLocked(byID map[string]*activeRun, c core.Command) {
 type batchItem struct {
 	id               string
 	branch, worktree string      // the item's branch and worktree
+	base             string      // the commit the item started from
 	attempt          int         // the item's attempt that finished
 	commit           string      // the commit that attempt finished at
 	spec             *model.Item // the item
@@ -115,7 +112,8 @@ type mergeStep struct {
 }
 
 // outcome is an event that ends an item's part in a batch: item.merged,
-// item.failed or item.queued.
+// item.failed, item.queued, item.rework, or question.asked about the item
+// (recordOutcomeLocked gives it its ID).
 type outcome struct {
 	item, typ string
 	data      any
@@ -131,7 +129,7 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo string, items []string) er
 	for _, id := range items {
 		st := r.state.Items[id]
 		j.items = append(j.items, batchItem{
-			id: id, branch: st.Branch, worktree: st.Worktree, attempt: st.Attempt, commit: st.Commit,
+			id: id, branch: st.Branch, worktree: st.Worktree, base: st.BaseCommit, attempt: st.Attempt, commit: st.Commit,
 			spec: r.unit.Items[id], failedTest: st.FailedMergeTest,
 		})
 	}
@@ -140,11 +138,9 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo string, items []string) er
 	return nil
 }
 
-// merge merges j's batch, records the outcome of each item (retrying
-// failed items, or asking about those out of attempts or whose owned-file
-// handler failed), schedules again
-// and removes the worktrees of merged items. Nothing is recorded once the
-// engine is stopping.
+// merge merges j's batch, records the outcome of each item
+// (recordOutcomeLocked), schedules again and removes the worktrees of
+// merged items. Nothing is recorded once the engine is stopping.
 func (l *runLoop) merge(j batchJob) {
 	defer l.wg.Done()
 	outcomes, err := l.mergeBatch(j)
@@ -160,11 +156,7 @@ func (l *runLoop) merge(j batchJob) {
 	}
 	var merged []string
 	for _, o := range outcomes {
-		err = j.r.record(o.typ, o.item, o.data)
-		if err == nil && o.typ == core.EvItemFailed {
-			err = l.failedMergeLocked(j.r, o.item, o.data.(core.ItemFailedData))
-		}
-		if err != nil {
+		if err = l.recordOutcomeLocked(j.r, o); err != nil {
 			break
 		}
 		if o.typ == core.EvItemMerged {
@@ -187,13 +179,36 @@ func (l *runLoop) merge(j batchJob) {
 	}
 }
 
+// recordOutcomeLocked records outcome o of j's batch and follows it: a
+// question is raised with the run's next question ID; a failed item is
+// retried or asked about (failedMergeLocked); an item sent back for rework
+// goes to retryLocked, which asks about it once it is out of attempts.
+// l.mu must be held.
+func (l *runLoop) recordOutcomeLocked(r *activeRun, o outcome) error {
+	if q, ok := o.data.(core.QuestionAskedData); ok {
+		q.ID = nextQuestionID(r.state)
+		return l.raiseQuestionLocked(r, q)
+	}
+	if err := r.record(o.typ, o.item, o.data); err != nil {
+		return err
+	}
+	switch o.typ {
+	case core.EvItemFailed:
+		return l.failedMergeLocked(r, o.item, o.data.(core.ItemFailedData))
+	case core.EvItemRework:
+		return l.retryLocked(r, o.item)
+	}
+	return nil
+}
+
 // mergeBatch merges j's items one by one on the unit branch tip in the
 // integrator's worktree (mergeItems), runs the candidate's checks once,
 // then records merge.candidate and moves the unit branch once. When the
 // checks fail, it bisects the batch (bisect): the items before the first
 // failing one are merged, that one fails with the failing check's log and
 // the items after it go back to the queue. When the branch moved
-// meanwhile, it starts the batch again on the new tip. It returns the
+// meanwhile, it merges the items of the candidate again on the new tip;
+// the items that could not merge keep their outcome. It returns the
 // events that end each item's part in the batch, in the order to record
 // them. An error means nothing more is to be recorded (the engine is
 // stopping).
@@ -202,15 +217,18 @@ func (l *runLoop) mergeBatch(j batchJob) ([]outcome, error) {
 	g := gitx.Repo{Dir: repo.Path}
 	ref := "refs/heads/" + j.r.unit.UnitBranch
 	integ := integratorPath(l.e.home, j.r.cfg, j.r.id, j.repo, repo)
+	items := j.items
+	var outcomes []outcome
 	for {
 		tip, err := g.RevParse(ref)
 		if err != nil {
-			return failAll(j.items, "merge: "+err.Error()), nil
+			return append(outcomes, failAll(items, "merge: "+err.Error())...), nil
 		}
-		steps, outcomes, err := l.mergeItems(j, g, integ, tip)
+		steps, ended, err := l.mergeItems(j, items, integ, tip)
 		if err != nil {
 			return nil, err
 		}
+		outcomes = append(outcomes, ended...)
 		good, failure, err := l.testBatch(j, integ, tip, steps)
 		if err != nil {
 			return nil, err
@@ -219,13 +237,14 @@ func (l *runLoop) mergeBatch(j batchJob) ([]outcome, error) {
 			err := l.moveUnitBranch(j, g, ref, tip, steps[:good])
 			if errors.Is(err, gitx.ErrRefMoved) {
 				l.e.log.Printf("run %s: merge of %s: %v; merging again on the new tip", j.r.id, j.repo, err)
+				items = stepItems(steps)
 				continue
 			}
 			if errors.Is(err, errNotRecorded) {
 				return nil, err
 			}
 			if err != nil {
-				return failAll(j.items, "merge: "+err.Error()), nil
+				return append(outcomes, failAll(stepItems(steps), "merge: "+err.Error())...), nil
 			}
 		}
 		for _, s := range steps[:good] {
@@ -257,68 +276,65 @@ func (l *runLoop) testBatch(j batchJob, integ, tip string, steps []mergeStep) (i
 	return l.bisect(j, integ, tip, steps, failure)
 }
 
-// mergeItems resets the integrator's worktree integ of repo g to tip and
-// merges the items of j on it one by one, in order (mergeItem). It
-// returns the items merged, in order, and item.failed for those that
-// could not merge, which are left out of the candidate; a git failure
-// that stops the whole batch fails every item of j. An error means
-// nothing more is to be recorded.
-func (l *runLoop) mergeItems(j batchJob, g gitx.Repo, integ, tip string) ([]mergeStep, []outcome, error) {
+// mergeItems resets the integrator's worktree integ to tip and merges
+// items, of j's batch, on it one by one, in order (mergeItem). It returns
+// the items merged, in order, and the outcome of those that could not
+// merge, which are left out of the candidate; a git failure that stops
+// the whole batch fails every one of items. An error means nothing more
+// is to be recorded.
+func (l *runLoop) mergeItems(j batchJob, items []batchItem, integ, tip string) ([]mergeStep, []outcome, error) {
 	if err := gitx.ResetHard(integ, tip); err != nil {
-		return nil, failAll(j.items, "merge: "+err.Error()), nil
+		return nil, failAll(items, "merge: "+err.Error()), nil
 	}
 	var steps []mergeStep
-	var failed []outcome
+	var ended []outcome
 	head := tip
-	for _, it := range j.items {
-		commit, failure, err := l.mergeItem(j, g, integ, head, it)
+	for _, it := range items {
+		commit, end, err := l.mergeItem(j, integ, head, it, steps)
 		if err != nil {
 			return nil, nil, err
 		}
-		if failure == nil {
+		if end == nil {
 			steps = append(steps, mergeStep{item: it, commit: commit})
 			head = commit
 			continue
 		}
-		failed = append(failed, outcome{it.id, core.EvItemFailed, *failure})
+		ended = append(ended, *end)
 		if err := gitx.ResetHard(integ, head); err != nil {
-			return nil, failAll(j.items, "merge: "+err.Error()), nil
+			return nil, failAll(items, "merge: "+err.Error()), nil
 		}
 	}
-	return steps, failed, nil
+	return steps, ended, nil
 }
 
 // mergeItem merges item it of j with a merge commit on the candidate at
-// head in the integrator's worktree integ of repo g, handles its owned
-// files (applyOwned), and returns the candidate's new commit: the merge
-// commit, or head when the item's branch adds nothing (it finished with
-// --no-change). Conflicts only in owned files don't fail the merge. It
-// returns item.failed data instead for another conflict, a failed
-// handler or a git failure, possibly leaving a merge in progress. An
-// error means nothing more is to be recorded.
-func (l *runLoop) mergeItem(j batchJob, g gitx.Repo, integ, head string, it batchItem) (string, *core.ItemFailedData, error) {
-	failed := func(reason string) (string, *core.ItemFailedData, error) {
-		return "", &core.ItemFailedData{Reason: reason}, nil
-	}
-	prof := j.r.profiles[j.repo]
-	test, err := g.MergeTree(head, it.branch)
-	if err != nil {
-		return failed("merge: " + err.Error())
-	}
-	if !onlyOwned(prof, test.Conflicts) {
-		return failed(ConflictReason)
-	}
+// head in the integrator's worktree integ, after the steps earlier in its
+// batch, has the integrator agent resolve conflicts outside owned files
+// (resolveConflicts), handles its owned files (applyOwned), and returns
+// the candidate's new commit: the merge commit, or head when the item's
+// branch adds nothing (it finished with --no-change). It returns the
+// outcome that ends the item's part in the batch instead when it can't
+// merge, possibly leaving a merge in progress. An error means nothing
+// more is to be recorded.
+func (l *runLoop) mergeItem(j batchJob, integ, head string, it batchItem, earlier []mergeStep) (string, *outcome, error) {
 	res, err := gitx.MergeNoFF(integ, it.branch, mergeMessage(it.spec))
 	if errors.Is(err, gitx.ErrUpToDate) {
 		return head, nil, nil
 	}
 	if err != nil {
-		return failed("merge: " + err.Error())
+		return "", failedOutcome(it, "merge: "+err.Error()), nil
 	}
-	if !onlyOwned(prof, res.Conflicts) {
-		return failed(ConflictReason)
+	if !onlyOwned(j.r.profiles[j.repo], res.Conflicts) {
+		var end *outcome
+		if res, end, err = l.resolveConflicts(j, integ, head, it, earlier, res); end != nil || err != nil {
+			return "", end, err
+		}
 	}
-	return l.applyOwned(j, it, integ, head, res)
+	commit, failure, err := l.applyOwned(j, it, integ, head, res)
+	if failure != nil {
+		return "", &outcome{it.id, core.EvItemFailed, *failure}, err
+	}
+	return commit, nil, err
 }
 
 // bisect finds the first failing item of steps, whose candidate failed
@@ -376,11 +392,25 @@ func (l *runLoop) moveUnitBranch(j batchJob, g gitx.Repo, ref, tip string, steps
 	return nil
 }
 
+// stepItems returns the items of steps, in order.
+func stepItems(steps []mergeStep) []batchItem {
+	items := make([]batchItem, len(steps))
+	for i, s := range steps {
+		items[i] = s.item
+	}
+	return items
+}
+
+// failedOutcome is item.failed with reason for it.
+func failedOutcome(it batchItem, reason string) *outcome {
+	return &outcome{it.id, core.EvItemFailed, core.ItemFailedData{Reason: reason}}
+}
+
 // failAll returns item.failed with reason for each of items.
 func failAll(items []batchItem, reason string) []outcome {
 	out := make([]outcome, len(items))
 	for i, it := range items {
-		out[i] = outcome{it.id, core.EvItemFailed, core.ItemFailedData{Reason: reason}}
+		out[i] = *failedOutcome(it, reason)
 	}
 	return out
 }
