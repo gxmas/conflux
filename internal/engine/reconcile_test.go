@@ -115,11 +115,12 @@ func crashEngine(t *testing.T, home, unit, point string, scripts map[string][]fa
 }
 
 // crashUnit makes a repo and a unit with independent items a and b, and
-// their scripts.
+// their scripts. Batching is off, so each item merges in its own batch.
 func crashUnit(t *testing.T) (repo, unit string, scripts map[string][]fake.Action) {
 	t.Helper()
 	repo = newRepo(t, true)
 	unit = newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app", "b": "app"})
+	turnBatchingOff(t, unit)
 	scripts = map[string][]fake.Action{}
 	for _, id := range []string{"a", "b"} {
 		scripts[id+"/1"] = append([]fake.Action{{Sleep: agentHead}}, doneScript(id+".txt")...)

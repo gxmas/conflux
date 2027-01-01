@@ -197,6 +197,16 @@ func apply(s *RunState, e eventlog.Event) error {
 		s.Merging[d.Repo] = slices.Clone(d.Items)
 		return nil
 
+	case EvBisectStep:
+		var d BisectStepData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		if len(s.Merging[d.Repo]) == 0 {
+			return fmt.Errorf("repo %q: no batch merging", d.Repo)
+		}
+		return nil
+
 	case EvMergeCandidate:
 		var d MergeCandidateData
 		if err := decode(e, &d); err != nil {

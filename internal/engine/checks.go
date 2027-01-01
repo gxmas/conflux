@@ -47,15 +47,18 @@ type check struct {
 	kind, command string
 }
 
-// checkList is the profile's build, then the item's own checks, then the
-// test command of kind testKind; empty commands are left out.
-func checkList(p *profile.Profile, it *model.Item, testKind, testCommand string) []check {
+// checkList is the profile's build, then the own checks of items in
+// order, then the test command of kind testKind; empty commands are left
+// out.
+func checkList(p *profile.Profile, items []*model.Item, testKind, testCommand string) []check {
 	var cs []check
 	if p.Build != "" {
 		cs = append(cs, check{core.CheckBuild, p.Build})
 	}
-	for _, c := range it.Checks {
-		cs = append(cs, check{core.CheckItem, c})
+	for _, it := range items {
+		for _, c := range it.Checks {
+			cs = append(cs, check{core.CheckItem, c})
+		}
 	}
 	if testCommand != "" {
 		cs = append(cs, check{testKind, testCommand})
@@ -142,34 +145,35 @@ func (l *runLoop) verifyChecks(r *activeRun, it *model.Item, st core.ItemStatus)
 	if err != nil {
 		return &core.ItemFailedData{Reason: "checks: " + err.Error()}, nil
 	}
-	checks := checkList(prof, it, core.CheckTest, scopedTestCommand(prof, changed))
+	checks := checkList(prof, []*model.Item{it}, core.CheckTest, scopedTestCommand(prof, changed))
 	logDir := filepath.Join(AttemptDir(l.e.home, r.id, item, st.Attempt), ChecksDir)
 	return l.runChecks(r, item, ClassCheck, st.Worktree, logDir, checks)
 }
 
-// checkCandidate runs j's checks on the merge candidate, a merge of j's
-// item on tip, in the integrator's worktree integ under a merge-class
-// heavy slot: the profile's build, the item's checks, then the profile's
-// merge test. On a failure it resets integ to tip and returns the
-// item.failed data; it returns nil when all pass. An error means nothing
-// more is to be recorded.
-func (l *runLoop) checkCandidate(j mergeJob, integ, tip, candidate string) (*core.ItemFailedData, error) {
-	it := j.spec
+// checkCandidate resets the integrator's worktree integ to the candidate
+// merging steps on tip, and runs its checks there under a merge-class
+// heavy slot: the profile's build, the checks of each step's item, then
+// the profile's merge test for the files changed since tip. The checks are
+// recorded on the last step's item, with their logs in its attempt
+// folder. It returns the item.failed data of the first failure, or nil
+// when all pass. An error means nothing more is to be recorded.
+func (l *runLoop) checkCandidate(j batchJob, integ, tip string, steps []mergeStep) (*core.ItemFailedData, error) {
+	last := steps[len(steps)-1]
+	if err := gitx.ResetHard(integ, last.commit); err != nil {
+		return &core.ItemFailedData{Reason: "merge: " + err.Error()}, nil
+	}
 	prof := j.r.profiles[j.repo]
-	changed, err := (gitx.Repo{Dir: integ}).ChangedFiles(tip, candidate)
+	changed, err := (gitx.Repo{Dir: integ}).ChangedFiles(tip, last.commit)
 	if err != nil {
 		return &core.ItemFailedData{Reason: "merge: " + err.Error()}, nil
 	}
-	checks := checkList(prof, it, core.CheckMergeTest, mergeTestCommand(prof, changed))
-	logDir := filepath.Join(AttemptDir(l.e.home, j.r.id, j.item, j.attempt), MergeChecksDir)
-	failure, err := l.runChecks(j.r, j.item, ClassMerge, integ, logDir, checks)
-	if failure == nil || err != nil {
-		return failure, err
+	items := make([]*model.Item, len(steps))
+	for i, s := range steps {
+		items[i] = s.item.spec
 	}
-	if err := gitx.ResetHard(integ, tip); err != nil {
-		l.e.log.Printf("run %s: merge of %s: %v", j.r.id, j.item, err)
-	}
-	return failure, nil
+	checks := checkList(prof, items, core.CheckMergeTest, mergeTestCommand(prof, changed))
+	logDir := filepath.Join(AttemptDir(l.e.home, j.r.id, last.item.id, last.item.attempt), MergeChecksDir)
+	return l.runChecks(j.r, last.item.id, ClassMerge, integ, logDir, checks)
 }
 
 // runChecks runs checks in order in dir under a heavy slot of class, each
