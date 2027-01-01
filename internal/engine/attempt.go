@@ -30,8 +30,8 @@ var DenyCommands = []string{
 
 // writePrompts writes the attempt's system.md and prompt.md into out, built
 // by prompt.ItemPrompt from the run's state, the reports of finished items,
-// the item's repo profile, and the previous attempt's verifier rejection
-// and report, and returns their paths.
+// the item's repo profile, and why the previous attempt was sent back
+// (readSendBack) and its report, and returns their paths.
 func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (promptPath, systemPath string, err error) {
 	previous := AttemptDir(home, r.id, si.Item, si.Attempt-1)
 	previousReport, _ := os.ReadFile(filepath.Join(previous, agentcli.ReportFile))
@@ -43,10 +43,22 @@ func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (pr
 		Attempt:         si.Attempt,
 		MaxAttempts:     r.state.AttemptLimit(si.Item),
 		TimeLimit:       r.state.TimeLimit(si.Item),
-		PreviousFailure: readRejection(previous),
+		PreviousFailure: readSendBack(previous),
 		PreviousReport:  string(previousReport),
 	})
 	return writePromptFiles(out, system, text)
+}
+
+// readSendBack returns why the item was sent back after the attempt whose
+// folder is dir: its verifier rejection (RejectionFile) or the
+// integrator's rework notes (ReworkFile); "" when it has neither.
+func readSendBack(dir string) string {
+	var b strings.Builder
+	for _, name := range []string{RejectionFile, ReworkFile} {
+		data, _ := os.ReadFile(filepath.Join(dir, name))
+		b.Write(data)
+	}
+	return b.String()
 }
 
 // writePromptFiles writes system to system.md and text to prompt.md in out

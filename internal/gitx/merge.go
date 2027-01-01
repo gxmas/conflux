@@ -252,11 +252,37 @@ func Amend(worktree string, paths []string) (string, error) {
 	if err := checkArg("worktree path", worktree); err != nil {
 		return "", err
 	}
-	if _, err := run(worktree, append([]string{"add", "-A", "--"}, paths...)...); err != nil {
-		return "", fmt.Errorf("gitx: stage %v in %q: %w", paths, worktree, err)
+	if err := Stage(worktree, paths); err != nil {
+		return "", err
 	}
 	if _, err := run(worktree, "commit", "--quiet", "--amend", "--no-edit"); err != nil {
 		return "", fmt.Errorf("gitx: amend in %q: %w", worktree, err)
 	}
 	return Repo{Dir: worktree}.RevParse("HEAD")
+}
+
+// Stage stages paths in worktree, additions and deletions alike
+// (`git add -A`). Staging a conflicted path marks it resolved.
+func Stage(worktree string, paths []string) error {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return err
+	}
+	if _, err := run(worktree, append([]string{"add", "-A", "--"}, paths...)...); err != nil {
+		return fmt.Errorf("gitx: stage %v in %q: %w", paths, worktree, err)
+	}
+	return nil
+}
+
+// ConflictDiff returns the diff of paths in worktree against its index
+// (`git diff`): for the paths a merge left conflicted, the conflicting
+// hunks with their markers.
+func ConflictDiff(worktree string, paths []string) (string, error) {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return "", err
+	}
+	out, err := run(worktree, append([]string{"diff", "--"}, paths...)...)
+	if err != nil {
+		return "", fmt.Errorf("gitx: diff %v in %q: %w", paths, worktree, err)
+	}
+	return string(out), nil
 }

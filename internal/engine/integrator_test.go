@@ -142,57 +142,6 @@ func TestMergeAToE(t *testing.T) {
 	}
 }
 
-// TestMergeConflictFailsItem: of two items changing the same file, the one
-// merged second conflicts, fails with reason "conflict" and keeps its
-// worktree.
-func TestMergeConflictFailsItem(t *testing.T) {
-	isolateGit(t)
-	home := shortHome(t)
-	repo := newRepo(t, true)
-	unit := newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app", "b": "app"})
-	same := func(content string) []fake.Action {
-		return []fake.Action{
-			{Write: map[string]string{"README": content, "report.md": itemReport}, Commit: "Edit README"},
-			{Agent: []string{"done", "--report", "report.md"}},
-		}
-	}
-	startEngine(t, home, map[string][]fake.Action{
-		"a/1": same("from a\n"),
-		"b/1": same("from b\n"),
-	})
-	runID, err := callStart(t, home, unit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events := waitEvent(t, home, runID, core.EvItemFailed)
-
-	merged, failed := "", ""
-	for _, ev := range events {
-		switch ev.Type {
-		case core.EvItemMerged:
-			merged = ev.Item
-		case core.EvItemFailed:
-			if failed != "" {
-				continue // the failed item's next attempt, not scripted here
-			}
-			var d core.ItemFailedData
-			if err := json.Unmarshal(ev.Data, &d); err != nil {
-				t.Fatal(err)
-			}
-			if d.Reason != engine.ConflictReason {
-				t.Fatalf("item.failed reason %q, want %q", d.Reason, engine.ConflictReason)
-			}
-			failed = ev.Item
-		}
-	}
-	if merged == "" || failed == "" || merged == failed {
-		t.Fatalf("merged %q, failed %q:\n%v", merged, failed, eventTypes(events))
-	}
-	if _, err := os.Stat(filepath.Join(home, engine.WorktreesDir, runID, "app", failed)); err != nil {
-		t.Errorf("worktree of the failed item: %v", err)
-	}
-}
-
 // TestMergeNoChangeItem: an item that finishes with --no-change is merged
 // at the unit branch tip with no merge commit, and the run completes.
 func TestMergeNoChangeItem(t *testing.T) {
