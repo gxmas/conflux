@@ -272,9 +272,12 @@ func (l *runLoop) scheduleLocked() {
 	l.notifyRunsLocked()
 }
 
-// startItemLocked prepares the item's worktree and attempt folder, starts
-// the agent session with its time limit and records item.started with the
-// session's resume token. When the unit's cost limit is reached, the item
+// startItemLocked prepares the item's worktree, snapshots and attempt
+// folder, runs the consumes commands (consume), starts the agent session with its
+// time limit and records item.started with the snapshots and the
+// session's resume token. A consumes command that fails or changes tracked
+// files is recorded as item.started then item.failed, and the item goes to
+// retryLocked. When the unit's cost limit is reached, the item
 // waits on a cost budget question instead. An item that can't be prepared
 // is held (not started again in this process) and nothing is recorded; an
 // agent that can't start, or can't get the answer it resumes with, is
@@ -297,8 +300,22 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 		Worktree:   p.worktree,
 		Branch:     p.branch,
 		BaseCommit: p.base,
+		Snapshots:  p.snapshots,
 		Prompt:     p.prompt,
 		Transcript: p.transcript,
+	}
+	failure, err := l.consume(r.profiles[r.unit.Items[si.Item].Repo], p.worktree, filepath.Join(p.out, ConsumesDir), p.snapshots)
+	if err != nil {
+		return err
+	}
+	if failure != nil {
+		if err := r.record(core.EvItemStarted, si.Item, started); err != nil {
+			return err
+		}
+		if err := r.record(core.EvItemFailed, si.Item, *failure); err != nil {
+			return err
+		}
+		return l.retryLocked(r, si.Item)
 	}
 	s, err := l.startSessionLocked(r, si, p)
 	if err != nil {
@@ -334,14 +351,19 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 type prepared struct {
 	worktree, branch, base string
 	gitDir                 string // the repo's common git dir
+	// the read-only snapshots of the other repos the item depends on
+	snapshots []core.Snapshot
 	// the attempt folder, its prompt and system files, and where the
 	// transcript goes
 	out, prompt, system, transcript string
 }
 
 // prepareLocked returns the item's worktree, placing it with placeWorktree
-// at the unit branch tip unless the item already has one, and creates the
-// attempt folder with its prompt and system files. l.mu must be held.
+// at the unit branch tip unless the item already has one, the snapshots of
+// the other repos the item depends on (those of the item's latest start
+// when si starts the same attempt again, else at their unit branch tips),
+// and creates the attempt folder with its prompt and system files. l.mu
+// must be held.
 func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, error) {
 	it := r.unit.Items[si.Item]
 	st := r.state.Items[si.Item]
@@ -366,12 +388,21 @@ func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, erro
 		}
 	}
 
+	var pinned []core.Snapshot
+	if si.Attempt == st.Attempt {
+		pinned = st.Snapshots
+	}
+	p.snapshots, err = l.snapshotsLocked(r, otherRepos(r.unit, []string{si.Item}, it.Repo), pinned)
+	if err != nil {
+		return p, err
+	}
+
 	p.out = AttemptDir(l.e.home, r.id, si.Item, si.Attempt)
 	if err := os.MkdirAll(p.out, 0o700); err != nil {
 		return p, err
 	}
 	p.transcript = filepath.Join(p.out, TranscriptFile)
-	p.prompt, p.system, err = r.writePrompts(l.e.home, si, p.out)
+	p.prompt, p.system, err = r.writePrompts(l.e.home, si, p.out, p.snapshots)
 	return p, err
 }
 

@@ -220,8 +220,8 @@ func (r Repo) RecreateWorktree(path, branch, from string) error {
 	if err := checkArg("start point", from); err != nil {
 		return err
 	}
-	if _, err := run(r.Dir, "worktree", "prune"); err != nil {
-		return fmt.Errorf("gitx: prune worktrees: %w", err)
+	if err := r.PruneWorktrees(); err != nil {
+		return err
 	}
 	if _, err := run(r.Dir, "worktree", "add", "--no-track", "-B", branch, path, from); err != nil {
 		return fmt.Errorf("gitx: add worktree %q on branch %q reset to %q: %w", path, branch, from, err)
@@ -242,6 +242,15 @@ func (r Repo) MergeBase(a, b string) (string, error) {
 		return "", fmt.Errorf("gitx: merge base of %q and %q: %w", a, b, err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// PruneWorktrees removes the records of worktrees whose folder is gone,
+// so their path can hold a new worktree.
+func (r Repo) PruneWorktrees() error {
+	if _, err := run(r.Dir, "worktree", "prune"); err != nil {
+		return fmt.Errorf("gitx: prune worktrees: %w", err)
+	}
+	return nil
 }
 
 // AddDetachedWorktree creates a worktree at path with a detached HEAD at

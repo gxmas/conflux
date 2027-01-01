@@ -176,7 +176,7 @@ func (e *Engine) Clean(runID string) error {
 	if !s.Complete && !s.Cancelled {
 		return fmt.Errorf("run %s is %s; only a complete or cancelled run can be cleaned", runID, s.UnitState())
 	}
-	if err := removeRunWorktrees(runID, s.Unit); err != nil {
+	if err := removeRunWorktrees(runID, s.Unit, func(string) bool { return true }); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(RunDir(e.home, runID)); err != nil {
@@ -190,11 +190,11 @@ func (e *Engine) Clean(runID string) error {
 }
 
 // removeRunWorktrees force-removes, in every repo of u, the worktrees of
-// run runID, then the run's directories that held them once they are
-// empty. A run's worktrees are found by their path,
+// run runID whose name match accepts, then the run's directories that held
+// them once they are empty. A run's worktrees are found by their path,
 // <root>/<run>/<repo>/<name>, so the config that placed them is not
 // needed.
-func removeRunWorktrees(runID string, u *model.Unit) error {
+func removeRunWorktrees(runID string, u *model.Unit, match func(name string) bool) error {
 	repoDirs := map[string]bool{}
 	for _, name := range repoNames(u) {
 		g := gitx.Repo{Dir: u.Repos[name].Path}
@@ -204,7 +204,7 @@ func removeRunWorktrees(runID string, u *model.Unit) error {
 		}
 		for _, wt := range wts {
 			repoDir := filepath.Dir(wt.Path)
-			if filepath.Base(repoDir) != name || filepath.Base(filepath.Dir(repoDir)) != runID {
+			if filepath.Base(repoDir) != name || filepath.Base(filepath.Dir(repoDir)) != runID || !match(filepath.Base(wt.Path)) {
 				continue
 			}
 			if err := g.ForceRemoveWorktree(wt.Path); err != nil {

@@ -1,0 +1,6 @@
+version: 1
+build: "go build ./..."
+test:
+  full: "go test ./..."
+consumes:
+  lib: 'printf "go 1.22\n\nuse (\n\t.\n\t%s\n)\n" {snapshot} > go.work'

@@ -144,9 +144,9 @@ func (l *runLoop) finalCheckFailedLocked(r *activeRun, f *finalFailure) error {
 }
 
 // finalChecks runs, in each repo's integrator worktree reset to its unit
-// branch tip, the profile's build and full suite, then the unit's
-// final_check command in the integrator worktree of the first repo by
-// name. It returns the first failure. An error means nothing more is to
+// branch tip with its consumes applied, the profile's build and full
+// suite, then the unit's final_check command in the integrator worktree of
+// the first repo by name. It returns the first failure. An error means nothing more is to
 // be recorded.
 func (l *runLoop) finalChecks(r *activeRun) (*finalFailure, error) {
 	repos := repoNames(r.unit)
@@ -166,15 +166,19 @@ func (l *runLoop) finalChecks(r *activeRun) (*finalFailure, error) {
 }
 
 // runFinalChecks runs checks in repo's integrator worktree, reset to the
-// unit branch tip, under a merge-class heavy slot, with their logs in
-// logDir, and returns the failure. An error means nothing more is to be
-// recorded.
+// unit branch tip with the repo's consumes applied at the other repos'
+// unit branch tips (consumeIn), under a merge-class heavy slot, with their
+// logs and those of the consumes commands in logDir, and returns the
+// failure. An error means nothing more is to be recorded.
 func (l *runLoop) runFinalChecks(r *activeRun, repo, logDir string, checks []check) (*finalFailure, error) {
 	integ, tip, f := l.resetIntegrator(r, repo)
 	if f != nil {
 		return f, nil
 	}
-	failure, err := l.runChecks(r, "", ClassMerge, integ, logDir, checks)
+	failure, err := l.consumeIn(r, repo, integ, logDir)
+	if failure == nil && err == nil {
+		failure, err = l.runChecks(r, "", ClassMerge, integ, logDir, checks)
+	}
 	if failure == nil || err != nil {
 		return nil, err
 	}

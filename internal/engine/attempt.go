@@ -30,9 +30,9 @@ var DenyCommands = []string{
 
 // writePrompts writes the attempt's system.md and prompt.md into out, built
 // by prompt.ItemPrompt from the run's state, the reports of finished items,
-// the item's repo profile, and why the previous attempt was sent back
+// the item's repo profile, the snapshots snaps of other repos, and why the previous attempt was sent back
 // (readSendBack) and its report, and returns their paths.
-func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (promptPath, systemPath string, err error) {
+func (r *activeRun) writePrompts(home string, si core.StartItem, out string, snaps []core.Snapshot) (promptPath, systemPath string, err error) {
 	previous := AttemptDir(home, r.id, si.Item, si.Attempt-1)
 	previousReport, _ := os.ReadFile(filepath.Join(previous, agentcli.ReportFile))
 	system, text := prompt.ItemPrompt(prompt.ItemInput{
@@ -40,6 +40,7 @@ func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (pr
 		Item:            si.Item,
 		Reports:         r.reports(home),
 		Profile:         r.profiles[r.unit.Items[si.Item].Repo],
+		Snapshots:       promptSnapshots(snaps),
 		Attempt:         si.Attempt,
 		MaxAttempts:     r.state.AttemptLimit(si.Item),
 		TimeLimit:       r.state.TimeLimit(si.Item),
@@ -94,8 +95,9 @@ func (r *activeRun) reports(home string) map[string]string {
 
 // itemPolicy is an item agent's permission policy: it may write to the
 // worktree, the profile's caches and the repo's common git dir (where
-// worktree commits store their objects), reach the adapter's hosts and the
-// profile's network hosts, and run anything but DenyCommands. prof must not
+// worktree commits store their objects), read the snapshots, reach the
+// adapter's hosts and the profile's network hosts, and run anything but
+// DenyCommands. prof must not
 // be nil.
 func itemPolicy(p prepared, prof *profile.Profile, adapterHosts []string) agent.Policy {
 	write := []string{p.worktree, p.gitDir}
@@ -104,6 +106,7 @@ func itemPolicy(p prepared, prof *profile.Profile, adapterHosts []string) agent.
 	}
 	return agent.Policy{
 		WriteDirs:    write,
+		ReadDirs:     snapshotPaths(p.snapshots),
 		DenyCommands: DenyCommands,
 		AllowHosts:   agentHosts(prof, adapterHosts),
 	}
