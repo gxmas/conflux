@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -39,8 +40,9 @@ func init() {
 		{"profile", "draft a repo profile (profile init <repo-dir>)", runProfile},
 		{"resume", "resume a paused run (resume <run>)", runResume},
 		{"serve", "run the engine in the foreground", runServe},
+		{"skill", "install the agent skill (skill install [--dir <path>] [--force])", runSkill},
 		{"start", "start a run of a unit (start <unit-folder>)", runStart},
-		{"status", "show runs, items and questions (status [--json] [--follow] [<run>])", runStatus},
+		{"status", "show runs, items and questions (status [--follow] [<run>])", runStatus},
 		{"version", "print the version", runVersion},
 		{"watch", "follow an item's agent transcript (watch <run> <item>)", runWatch},
 	}
@@ -69,9 +71,25 @@ func usage(w io.Writer) {
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-15s %s\n", c.name, c.summary)
 	}
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Every command takes --json to print JSON (see docs/cli-json.md).")
 }
 
+// versionResult is the --json output of version.
+type versionResult struct {
+	Version string `json:"version"`
+}
+
+// runVersion handles `conflux version [--json]`.
 func runVersion(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet(stderr, "usage: conflux version [--json]")
+	asJSON := fs.Bool("json", false, jsonFlagHelp)
+	if err := parseNone(fs, args); err != nil {
+		return usageExit(err)
+	}
+	if *asJSON {
+		return printJSON(stdout, stderr, versionResult{Version: Version})
+	}
 	fmt.Fprintf(stdout, "conflux %s\n", Version)
 	return 0
 }
@@ -94,41 +112,75 @@ func printCallError(stderr io.Writer, cmd string, err error) {
 	fmt.Fprintf(stderr, "conflux %s: %v\n", cmd, err)
 }
 
-// errUsage is returned by parseRunFlag for arguments that don't fit the
-// command; the usage line is already printed.
+// errUsage is returned by the parse helpers below for arguments that
+// don't fit the command; the reason or the usage line is already printed.
 var errUsage = errors.New("bad usage")
 
-// parseRunFlag parses the arguments of a command that takes one run and
-// one boolean flag, in either order. It prints usage and returns
-// flag.ErrHelp for -h, or errUsage for anything else that doesn't fit.
-func parseRunFlag(args []string, stderr io.Writer, usage, name, help string) (runID string, set bool, err error) {
+// jsonFlagHelp is the help text of every command's --json flag.
+const jsonFlagHelp = "print JSON (see docs/cli-json.md)"
+
+// newFlagSet returns a flag set for a command whose usage line is usage,
+// printing to stderr.
+func newFlagSet(stderr io.Writer, usage string) *flag.FlagSet {
 	fs := flag.NewFlagSet("conflux", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprintln(stderr, usage) }
-	f := fs.Bool(name, false, help)
-	var runs []string
+	return fs
+}
+
+// parseFlags parses args with fs, flags before, between or after the
+// positional arguments, and returns the positional arguments. It returns
+// flag.ErrHelp for -h, or errUsage for a flag fs rejects.
+func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
 	for {
 		if err := fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
-				return "", false, err
+				return nil, err
 			}
-			return "", false, errUsage
+			return nil, errUsage
 		}
 		if fs.NArg() == 0 {
-			break
+			return pos, nil
 		}
-		runs = append(runs, fs.Arg(0))
+		pos = append(pos, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
-	if len(runs) != 1 || runs[0] == "" {
-		fs.Usage()
-		return "", false, errUsage
-	}
-	return runs[0], *f, nil
 }
 
-// usageExit is the exit code for an error of parseRunFlag: 0 for -h, else
-// 2.
+// parseOne parses the arguments of a command that takes exactly one
+// positional argument (a run, a unit folder, a repo) and the flags defined
+// on fs, in any order. It prints the usage and returns errUsage when there
+// isn't exactly one non-empty positional argument.
+func parseOne(fs *flag.FlagSet, args []string) (string, error) {
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return "", err
+	}
+	if len(pos) != 1 || pos[0] == "" {
+		fs.Usage()
+		return "", errUsage
+	}
+	return pos[0], nil
+}
+
+// parseNone parses the arguments of a command that takes only the flags
+// defined on fs. It prints the usage and returns errUsage for any
+// positional argument.
+func parseNone(fs *flag.FlagSet, args []string) error {
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		fs.Usage()
+		return errUsage
+	}
+	return nil
+}
+
+// usageExit is the exit code for an error of parseFlags, parseOne or
+// parseNone: 0 for -h, else 2.
 func usageExit(err error) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -136,10 +188,32 @@ func usageExit(err error) int {
 	return 2
 }
 
-// callEngine sends cmd with args to the engine and prints done when it
-// succeeds. It returns the exit code: 0, or 1 when the engine can't be
-// reached or refuses (its message is printed).
-func callEngine(cmd string, args any, done string, stdout, stderr io.Writer) int {
+// printJSON writes v to stdout as indented JSON, the form every --json
+// output but the followed ones takes. It returns the exit code: 0, or 1
+// when v can't be encoded.
+func printJSON(stdout, stderr io.Writer, v any) int {
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		fmt.Fprintf(stderr, "conflux: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// controlResult is the --json output of pause, resume, cancel and clean.
+// Result is the word the text output starts with: "paused", "resumed",
+// "cancelled" or "cleaned".
+type controlResult struct {
+	RunID  string `json:"run_id"`
+	Result string `json:"result"`
+}
+
+// callControl sends the control command cmd for run runID to the engine
+// and, when it succeeds, prints "<result> <run>", or a controlResult when
+// asJSON is set. It returns the exit code: 0, or 1 when the engine can't
+// be reached or refuses (its message is printed).
+func callControl(cmd string, args any, runID, result string, asJSON bool, stdout, stderr io.Writer) int {
 	client, err := Dial()
 	if err != nil {
 		fmt.Fprintf(stderr, "conflux %s: %v\n", cmd, err)
@@ -150,6 +224,9 @@ func callEngine(cmd string, args any, done string, stdout, stderr io.Writer) int
 		printCallError(stderr, cmd, err)
 		return 1
 	}
-	fmt.Fprintln(stdout, done)
+	if asJSON {
+		return printJSON(stdout, stderr, controlResult{RunID: runID, Result: result})
+	}
+	fmt.Fprintln(stdout, result, runID)
 	return 0
 }

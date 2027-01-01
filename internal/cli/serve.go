@@ -14,13 +14,16 @@ import (
 	"github.com/gxmas/conflux/internal/notify"
 )
 
-// runServe handles `conflux serve`: it runs the engine, with the configured
-// notifiers, until SIGINT or SIGTERM. A second engine for the same home
-// exits 1 with "engine already running (pid N)".
+// runServe handles `conflux serve [--json]`: it runs the engine, with the
+// configured notifiers, until SIGINT or SIGTERM. A second engine for the
+// same home exits 1 with "engine already running (pid N)". It prints
+// nothing on stdout, so --json is accepted and changes nothing; the engine
+// logs to stderr.
 func runServe(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: conflux serve")
-		return 2
+	fs := newFlagSet(stderr, "usage: conflux serve [--json]")
+	fs.Bool("json", false, "accepted for uniformity; serve prints nothing on stdout")
+	if err := parseNone(fs, args); err != nil {
+		return usageExit(err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

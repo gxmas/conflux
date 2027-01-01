@@ -1,9 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"strings"
@@ -19,27 +16,12 @@ import (
 // still printed). With --follow it prints the status again each time an
 // event is appended, until interrupted.
 func runStatus(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("conflux status", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprintln(stderr, "usage: conflux status [--json] [--follow] [<run>]") }
-	asJSON := fs.Bool("json", false, "print JSON")
+	fs := newFlagSet(stderr, "usage: conflux status [--json] [--follow] [<run>]")
+	asJSON := fs.Bool("json", false, jsonFlagHelp)
 	follow := fs.Bool("follow", false, "print the status again after each new event")
-
-	// Flags may come before or after the run.
-	var runs []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			return 2
-		}
-		args = fs.Args()
-		if len(args) == 0 {
-			break
-		}
-		runs = append(runs, args[0])
-		args = args[1:]
+	runs, err := parseFlags(fs, args)
+	if err != nil {
+		return usageExit(err)
 	}
 	if len(runs) > 1 {
 		fs.Usage()
@@ -60,11 +42,8 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(st); err != nil {
-			fmt.Fprintf(stderr, "conflux: %v\n", err)
-			return 1
+		if code := printJSON(stdout, stderr, st); code != 0 {
+			return code
 		}
 	} else {
 		printStatus(stdout, st)

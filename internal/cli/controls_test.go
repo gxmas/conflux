@@ -11,10 +11,10 @@ import (
 
 func TestControlsUsage(t *testing.T) {
 	usages := map[string]string{
-		"pause":  "usage: conflux pause [--now] <run>",
-		"resume": "usage: conflux resume <run>",
-		"cancel": "usage: conflux cancel <run>",
-		"clean":  "usage: conflux clean [--yes] <run>",
+		"pause":  "usage: conflux pause [--now] [--json] <run>",
+		"resume": "usage: conflux resume [--json] <run>",
+		"cancel": "usage: conflux cancel [--json] <run>",
+		"clean":  "usage: conflux clean [--yes] [--json] <run>",
 	}
 	for cmd, usage := range usages {
 		for _, args := range [][]string{{cmd}, {cmd, "a", "b"}, {cmd, ""}} {

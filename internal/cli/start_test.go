@@ -17,7 +17,7 @@ func TestStartUsage(t *testing.T) {
 	if code := Run([]string{"start"}, &stdout, &stderr); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
-	if !strings.Contains(stderr.String(), "usage: conflux start <unit-folder>") {
+	if !strings.Contains(stderr.String(), "usage: conflux start [--json] <unit-folder>") {
 		t.Errorf("stderr = %q", stderr.String())
 	}
 }

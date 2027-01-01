@@ -13,14 +13,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gxmas/conflux/internal/agentcli"
 	"github.com/gxmas/conflux/internal/engine"
 	"github.com/gxmas/conflux/internal/rpc"
 )
 
 // TestMain lets the test binary act as `conflux <args>` when started with
 // CONFLUX_CLI_TEST_MAIN=1, so the engine can be started as a real
-// background process.
+// background process, and as conflux-agent when a fake agent of an
+// in-process engine runs it through the run's bin symlinks.
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "conflux-agent" {
+		os.Exit(agentcli.Run(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	if os.Getenv("CONFLUX_CLI_TEST_MAIN") == "1" {
 		os.Exit(Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
@@ -50,7 +55,7 @@ func TestUsageListsCommands(t *testing.T) {
 	if code := Run(nil, &stdout, &stderr); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
-	for _, name := range []string{"answer", "cancel", "clean", "export-proposed", "pause", "profile", "resume", "serve", "start", "status", "version", "watch"} {
+	for _, name := range []string{"answer", "cancel", "clean", "export-proposed", "pause", "profile", "resume", "serve", "skill", "start", "status", "version", "watch"} {
 		if !strings.Contains(stderr.String(), "  "+name+" ") {
 			t.Errorf("usage lacks %s:\n%s", name, stderr.String())
 		}
