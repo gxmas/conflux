@@ -16,6 +16,7 @@ const (
 	EvVerifyFailed      = "verify.failed"       // VerifyFailedData
 	EvItemQueued        = "item.queued"         // no payload
 	EvBatchStarted      = "batch.started"       // BatchStartedData
+	EvOwnedStripped     = "owned.stripped"      // OwnedStrippedData
 	EvMergeCandidate    = "merge.candidate"     // MergeCandidateData
 	EvItemMerged        = "item.merged"         // ItemMergedData
 	EvItemRework        = "item.rework"         // ItemReworkData
@@ -137,6 +138,14 @@ type VerifyFailedData struct {
 type BatchStartedData struct {
 	Repo  string   `json:"repo"`
 	Items []string `json:"items"`
+}
+
+// OwnedStrippedData is the payload of owned.stripped: the merge of a
+// merging item dropped its changes to Files, integrator-owned files of
+// Repo, before their handlers applied the item's report entries.
+type OwnedStrippedData struct {
+	Repo  string   `json:"repo"`
+	Files []string `json:"files"`
 }
 
 // MergeCandidateData is the payload of merge.candidate.

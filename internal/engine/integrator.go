@@ -109,7 +109,7 @@ func (l *runLoop) startMergeLocked(r *activeRun, repo, item string) error {
 }
 
 // merge merges j's item, records item.merged or item.failed (asking about
-// an item out of attempts), schedules again and, once merged, removes the
+// an item out of attempts or whose owned-file handler failed), schedules again and, once merged, removes the
 // item's worktree. Nothing is recorded once the engine is stopping.
 func (l *runLoop) merge(j mergeJob) {
 	defer l.wg.Done()
@@ -126,7 +126,7 @@ func (l *runLoop) merge(j mergeJob) {
 	}
 	err = j.r.record(typ, j.item, data)
 	if err == nil && typ == core.EvItemFailed {
-		err = l.retryLocked(j.r, j.item)
+		err = l.failedMergeLocked(j.r, j.item, data.(core.ItemFailedData))
 	}
 	l.scheduleLocked()
 	l.mu.Unlock()
@@ -144,18 +144,20 @@ func (l *runLoop) merge(j mergeJob) {
 }
 
 // mergeItem merges j's item on the unit branch tip in the integrator's
-// worktree, runs the candidate's checks, records merge.candidate and moves
+// worktree, handles its owned files (applyOwned), runs the candidate's
+// checks, records merge.candidate and moves
 // the unit branch to the merge commit. When the branch moved meanwhile, it
 // starts again on the new tip. It returns the event that ends the merge:
 // item.merged (at the tip itself when the item's branch adds nothing), or
-// item.failed for a conflict, a failed check (with its log) or a git
-// failure. An error means nothing more is to be recorded (the engine is
+// item.failed for a conflict, a failed handler or check (with its log) or
+// a git failure. An error means nothing more is to be recorded (the engine is
 // stopping).
 func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 	repo := j.r.unit.Repos[j.repo]
 	g := gitx.Repo{Dir: repo.Path}
 	ref := "refs/heads/" + j.r.unit.UnitBranch
 	integ := integratorPath(l.e.home, j.r.cfg, j.r.id, j.repo, repo)
+	prof := j.r.profiles[j.repo]
 	failed := func(reason string) (string, any, error) {
 		return core.EvItemFailed, core.ItemFailedData{Reason: reason}, nil
 	}
@@ -171,7 +173,8 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		if err != nil {
 			return failed("merge: " + err.Error())
 		}
-		if !test.Clean {
+		// Conflicts in owned files are resolved by applyOwned.
+		if !onlyOwned(prof, test.Conflicts) {
 			return failed(ConflictReason)
 		}
 		res, err := gitx.MergeNoFF(integ, j.branch, mergeMessage(j.spec))
@@ -183,10 +186,17 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 		if err != nil {
 			return failed("merge: " + err.Error())
 		}
-		if len(res.Conflicts) > 0 {
+		if !onlyOwned(prof, res.Conflicts) {
 			return failed(ConflictReason)
 		}
-		failure, err := l.checkCandidate(j, integ, tip, res.Commit)
+		commit, failure, err := l.applyOwned(j, integ, tip, res)
+		if err != nil {
+			return "", nil, err
+		}
+		if failure != nil {
+			return core.EvItemFailed, *failure, nil
+		}
+		failure, err = l.checkCandidate(j, integ, tip, commit)
 		if err != nil {
 			return "", nil, err
 		}
@@ -194,12 +204,12 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 			return core.EvItemFailed, *failure, nil
 		}
 		if err := l.recordLive(j.r, core.EvMergeCandidate, "", core.MergeCandidateData{
-			Repo: j.repo, Commit: res.Commit, Items: []string{j.item},
+			Repo: j.repo, Commit: commit, Items: []string{j.item},
 		}); err != nil {
 			return "", nil, err
 		}
 		fault(FaultMergeAfterCandidate)
-		err = g.UpdateRefCAS(ref, res.Commit, tip)
+		err = g.UpdateRefCAS(ref, commit, tip)
 		if errors.Is(err, gitx.ErrRefMoved) {
 			l.e.log.Printf("run %s: merge of %s: %v; merging again on the new tip", j.r.id, j.item, err)
 			continue
@@ -208,7 +218,7 @@ func (l *runLoop) mergeItem(j mergeJob) (string, any, error) {
 			return failed("merge: " + err.Error())
 		}
 		fault(FaultMergeAfterUpdateRef)
-		return core.EvItemMerged, core.ItemMergedData{Commit: res.Commit}, nil
+		return core.EvItemMerged, core.ItemMergedData{Commit: commit}, nil
 	}
 }
 

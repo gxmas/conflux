@@ -202,3 +202,61 @@ func isOID(s string) bool {
 	}
 	return true
 }
+
+// RestorePaths makes paths in worktree's index and working tree match
+// commit (`git restore --source`): a path commit doesn't have is deleted.
+func RestorePaths(worktree, commit string, paths []string) error {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return err
+	}
+	if err := checkArg("commit", commit); err != nil {
+		return err
+	}
+	args := append([]string{"restore", "--source=" + commit, "--staged", "--worktree", "--"}, paths...)
+	if _, err := run(worktree, args...); err != nil {
+		return fmt.Errorf("gitx: restore %v in %q from %s: %w", paths, worktree, commit, err)
+	}
+	return nil
+}
+
+// TrackedChanges lists the tracked paths of worktree that differ from HEAD,
+// staged or not. Untracked files are not listed.
+func TrackedChanges(worktree string) ([]string, error) {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return nil, err
+	}
+	out, err := run(worktree, "diff", "--name-only", "-z", "--no-renames", "HEAD", "--")
+	if err != nil {
+		return nil, fmt.Errorf("gitx: list changes in %q: %w", worktree, err)
+	}
+	return uniqueNonEmpty(strings.Split(string(out), "\x00")), nil
+}
+
+// UntrackedFiles lists the untracked paths of worktree that no ignore rule
+// covers.
+func UntrackedFiles(worktree string) ([]string, error) {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return nil, err
+	}
+	out, err := run(worktree, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("gitx: list untracked files in %q: %w", worktree, err)
+	}
+	return uniqueNonEmpty(strings.Split(string(out), "\x00")), nil
+}
+
+// Amend stages paths in worktree, additions and deletions alike, amends
+// HEAD with them, keeping its message and parents, and returns the new
+// commit. Hooks run as for any `git commit`.
+func Amend(worktree string, paths []string) (string, error) {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return "", err
+	}
+	if _, err := run(worktree, append([]string{"add", "-A", "--"}, paths...)...); err != nil {
+		return "", fmt.Errorf("gitx: stage %v in %q: %w", paths, worktree, err)
+	}
+	if _, err := run(worktree, "commit", "--quiet", "--amend", "--no-edit"); err != nil {
+		return "", fmt.Errorf("gitx: amend in %q: %w", worktree, err)
+	}
+	return Repo{Dir: worktree}.RevParse("HEAD")
+}

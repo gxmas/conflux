@@ -438,7 +438,7 @@ func writeHowToWork(b *strings.Builder, p *profile.Profile) {
 func ownedFormat(o profile.OwnedFile) string {
 	switch o.Handler {
 	case profile.HandlerChangelog:
-		return fmt.Sprintf("changelog. Give the lines to add under the %q heading, as Markdown list items in the file's style.", o.Heading)
+		return fmt.Sprintf("changelog. Give the lines to add under the %q heading as Markdown list items in the file's style, each group under a `#### <Category>` heading (Added, Changed, Deprecated, Removed, Fixed or Security).", o.Heading)
 	case profile.HandlerUnion:
 		return "lines are combined from every item. Give the lines to add, exactly as they should appear."
 	case profile.HandlerRegenerate:
