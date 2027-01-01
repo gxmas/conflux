@@ -18,6 +18,7 @@ const (
 	EvBatchStarted      = "batch.started"       // BatchStartedData
 	EvBisectStep        = "bisect.step"         // BisectStepData
 	EvOwnedStripped     = "owned.stripped"      // OwnedStrippedData
+	EvOverlapIgnored    = "overlap.ignored"     // OverlapIgnoredData
 	EvMergeCandidate    = "merge.candidate"     // MergeCandidateData
 	EvItemMerged        = "item.merged"         // ItemMergedData
 	EvItemRework        = "item.rework"         // ItemReworkData
@@ -182,6 +183,14 @@ type BisectStepData struct {
 type OwnedStrippedData struct {
 	Repo  string   `json:"repo"`
 	Files []string `json:"files"`
+}
+
+// OverlapIgnoredData is the payload of overlap.ignored: the "## Overlap"
+// section of the report of the event's item, which is merging, names
+// Items, which are not items of the unit, so its overlap review leaves
+// them out.
+type OverlapIgnoredData struct {
+	Items []string `json:"items"`
 }
 
 // MergeCandidateData is the payload of merge.candidate: the unit branch of

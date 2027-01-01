@@ -137,6 +137,13 @@ func apply(s *RunState, e eventlog.Event) error {
 		_, err := s.itemIn(e, ItemMerging)
 		return err
 
+	case EvOverlapIgnored:
+		if err := decode(e, &OverlapIgnoredData{}); err != nil {
+			return err
+		}
+		_, err := s.itemIn(e, ItemMerging)
+		return err
+
 	case EvVerifyStarted, EvVerifyPassed:
 		_, err := s.itemIn(e, ItemVerifying)
 		return err

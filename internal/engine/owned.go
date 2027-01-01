@@ -210,13 +210,19 @@ func ownedTargets(prof *profile.Profile, report string, stripped []string) (targ
 // ownedEntries returns the "### <path>" subsections of report's
 // "## Owned files" section, or nil when it has none.
 func ownedEntries(report string) []mdSection {
+	_, entries := splitSections(reportSection(report, ownedFilesSection), entryPathLevel)
+	return entries
+}
+
+// reportSection returns the lines of the "## <title>" section of report,
+// title matched without regard to case, or nil when it has none.
+func reportSection(report, title string) []string {
 	_, sections := splitSections(splitLines(report), reportSectionLevel)
-	i := slices.IndexFunc(sections, func(s mdSection) bool { return strings.EqualFold(s.title, ownedFilesSection) })
+	i := slices.IndexFunc(sections, func(s mdSection) bool { return strings.EqualFold(s.title, title) })
 	if i < 0 {
 		return nil
 	}
-	_, entries := splitSections(sections[i].lines, entryPathLevel)
-	return entries
+	return sections[i].lines
 }
 
 // runHandler applies t's handler in the integrator's worktree integ. It
