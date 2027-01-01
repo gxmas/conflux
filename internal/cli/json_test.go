@@ -163,7 +163,7 @@ func decodeInto(t *testing.T, out string, v any) {
 // example, and every example is valid JSON.
 func TestDocExamplesCoverCommands(t *testing.T) {
 	examples := docExamples(t)
-	for _, name := range []string{"start", "status", "answer", "pause", "resume", "cancel", "clean", "watch", "export-proposed", "profile-init", "skill-install", "version"} {
+	for _, name := range []string{"start", "status", "status-report", "answer", "pause", "resume", "cancel", "clean", "watch", "export-proposed", "profile-init", "skill-install", "version"} {
 		ex, ok := examples[name]
 		if !ok {
 			t.Errorf("no example for %s", name)
@@ -256,6 +256,13 @@ func TestJSONRunCommands(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	checkDoc(t, "status", runJSON(t, 0, "status", runID, "--json"))
+	out = runJSON(t, 0, "status", "--report", runID, "--json")
+	checkDoc(t, "status-report", out)
+	var rep reportResult
+	decodeInto(t, out, &rep)
+	if written, err := os.ReadFile(rep.Path); err != nil || string(written) != rep.Report {
+		t.Errorf("%s holds %q (%v), want the printed report %q", rep.Path, written, err, rep.Report)
+	}
 
 	out = runJSON(t, 0, "answer", "--json", runID, "Q-1", "2")
 	checkDoc(t, "answer", out)

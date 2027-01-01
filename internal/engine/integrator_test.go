@@ -133,7 +133,7 @@ func TestMergeAToE(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range ids {
-		if !strings.Contains(string(report), "- "+id+" (app): Item "+id+", ") {
+		if !strings.Contains(string(report), "#### "+id+": Item "+id+"\n\n- State: merged at ") {
 			t.Errorf("report lacks item %s:\n%s", id, report)
 		}
 		if _, err := os.Stat(filepath.Join(home, engine.WorktreesDir, runID, "app", id)); !os.IsNotExist(err) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,14 +69,8 @@ func ReadStatus(home, runID string) (*Status, error) {
 		return nil, err
 	}
 	if runID != "" {
-		found := false
-		for _, id := range ids {
-			if id == runID {
-				found = true
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("no run %q in %s", runID, filepath.Join(home, RunsDir))
+		if err := checkRun(home, runID, ids); err != nil {
+			return nil, err
 		}
 		ids = []string{runID}
 	}
@@ -84,6 +79,15 @@ func ReadStatus(home, runID string) (*Status, error) {
 		st.Runs = append(st.Runs, RunStatusOf(RunDir(home, id)))
 	}
 	return st, nil
+}
+
+// checkRun returns an error naming home's runs directory unless runID is
+// one of ids, the runs of home (ListRuns).
+func checkRun(home, runID string, ids []string) error {
+	if !slices.Contains(ids, runID) {
+		return fmt.Errorf("no run %q in %s", runID, filepath.Join(home, RunsDir))
+	}
+	return nil
 }
 
 // RunStatusOf reads the run in runDir: it replays the whole event log over

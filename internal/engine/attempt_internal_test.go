@@ -20,10 +20,10 @@ func TestReportsOfFinishedItems(t *testing.T) {
 		"running": {ID: "running"},
 		"lost":    {ID: "lost"},
 	}}
-	r := &activeRun{id: "run", unit: u, state: core.NewRun("run", u)}
-	r.state.Items["done"].Commit, r.state.Items["done"].Attempt = "c1", 2
-	r.state.Items["lost"].Commit, r.state.Items["lost"].Attempt = "c2", 1
-	r.state.Items["running"].Attempt = 1
+	s := core.NewRun("run", u)
+	s.Items["done"].Commit, s.Items["done"].Attempt = "c1", 2
+	s.Items["lost"].Commit, s.Items["lost"].Attempt = "c2", 1
+	s.Items["running"].Attempt = 1
 
 	for item, attempt := range map[string]int{"done": 2, "running": 1} {
 		out := AttemptDir(home, "run", item, attempt)
@@ -35,7 +35,7 @@ func TestReportsOfFinishedItems(t *testing.T) {
 		}
 	}
 	want := map[string]string{"done": "report of done"}
-	if got := r.reports(home); !maps.Equal(got, want) {
+	if got := readReports(RunDir(home, "run"), s); !maps.Equal(got, want) {
 		t.Errorf("reports = %v, want %v", got, want)
 	}
 }

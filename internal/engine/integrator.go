@@ -3,11 +3,9 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/gxmas/conflux/internal/agentcli"
 	"github.com/gxmas/conflux/internal/config"
@@ -21,8 +19,8 @@ const (
 	// IntegratorDir is the integrator's worktree of a repo, next to the
 	// item worktrees: <worktrees>/<run>/<repo>/_integrator.
 	IntegratorDir = "_integrator"
-	// ReportFile, in a run's directory, is the unit report written when
-	// the run completes.
+	// ReportFile, in a run's directory, is the unit report (WriteReport),
+	// written when the run completes and by `conflux status --report`.
 	ReportFile = "report.md"
 )
 
@@ -459,10 +457,10 @@ func (l *runLoop) recordLive(r *activeRun, typ, item string, data any) error {
 	return r.record(typ, item, data)
 }
 
-// completeRunLocked writes the run report, records unit.complete and
-// drops the run (dropRunLocked). l.mu must be held.
+// completeRunLocked writes the unit report (WriteReport), records
+// unit.complete and drops the run (dropRunLocked). l.mu must be held.
 func (l *runLoop) completeRunLocked(r *activeRun) error {
-	if err := writeReport(r); err != nil {
+	if _, err := WriteReport(r.dir); err != nil {
 		return err
 	}
 	if err := r.record(core.EvUnitComplete, "", nil); err != nil {
@@ -487,25 +485,4 @@ func (l *runLoop) dropRunLocked(r *activeRun) {
 		defer l.wg.Done()
 		l.e.unwatchUnit(r.id)
 	}()
-}
-
-// writeReport writes the run's report.md: the merged items, in ID order,
-// with their repo, title and merge commit.
-func writeReport(r *activeRun) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Run %s\n\nUnit: %s\n\n## Merged items\n\n", r.id, r.unit.Key)
-	merged := 0
-	for _, id := range slices.Sorted(maps.Keys(r.unit.Items)) {
-		st := r.state.Items[id]
-		if st.State != core.ItemMerged {
-			continue
-		}
-		it := r.unit.Items[id]
-		fmt.Fprintf(&b, "- %s (%s): %s, %s\n", id, it.Repo, it.Title, st.Commit)
-		merged++
-	}
-	if merged == 0 {
-		b.WriteString("none\n")
-	}
-	return os.WriteFile(filepath.Join(r.dir, ReportFile), []byte(b.String()), 0o600)
 }

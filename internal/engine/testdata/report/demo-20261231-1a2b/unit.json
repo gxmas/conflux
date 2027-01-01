@@ -1,0 +1,117 @@
+{
+  "Key": "/home/me/units/demo",
+  "Name": "demo",
+  "Status": "ready",
+  "Goal": "Add a cache.",
+  "UnitBranch": "conflux/demo",
+  "Repos": {
+    "app": {
+      "Name": "app",
+      "Path": "/home/me/src/app",
+      "Remote": "",
+      "Base": "main"
+    },
+    "lib": {
+      "Name": "lib",
+      "Path": "/home/me/src/lib",
+      "Remote": "",
+      "Base": "main"
+    }
+  },
+  "Settings": {
+    "OutsideActions": false,
+    "AutoAddProposed": false,
+    "MaxAgents": 0,
+    "Priority": 0,
+    "Verifier": null,
+    "Batching": null,
+    "FinalCheck": "make e2e",
+    "Budgets": {
+      "Attempts": 0,
+      "AttemptTime": 0,
+      "CostUSD": 0
+    }
+  },
+  "Items": {
+    "a": {
+      "ID": "a",
+      "Repo": "app",
+      "Title": "Cache store",
+      "Spec": "Do it.\n\n## Acceptance\n\n- ok\n",
+      "SpecHash": "",
+      "DependsOn": null,
+      "Touches": null,
+      "Checks": null,
+      "SerialWith": null,
+      "Done": false,
+      "Proposed": false
+    },
+    "b": {
+      "ID": "b",
+      "Repo": "app",
+      "Title": "Cache reader",
+      "Spec": "Do it.\n\n## Acceptance\n\n- ok\n",
+      "SpecHash": "",
+      "DependsOn": [
+        "a"
+      ],
+      "Touches": null,
+      "Checks": null,
+      "SerialWith": null,
+      "Done": false,
+      "Proposed": false
+    },
+    "c": {
+      "ID": "c",
+      "Repo": "lib",
+      "Title": "Schema table",
+      "Spec": "Do it.\n\n## Acceptance\n\n- ok\n",
+      "SpecHash": "",
+      "DependsOn": null,
+      "Touches": null,
+      "Checks": null,
+      "SerialWith": null,
+      "Done": false,
+      "Proposed": false
+    },
+    "d": {
+      "ID": "d",
+      "Repo": "lib",
+      "Title": "Metrics export",
+      "Spec": "Do it.\n\n## Acceptance\n\n- ok\n",
+      "SpecHash": "",
+      "DependsOn": null,
+      "Touches": null,
+      "Checks": null,
+      "SerialWith": null,
+      "Done": false,
+      "Proposed": false
+    },
+    "docs-page": {
+      "ID": "docs-page",
+      "Repo": "lib",
+      "Title": "Docs page",
+      "Spec": "Do it.\n\n## Acceptance\n\n- ok\n",
+      "SpecHash": "",
+      "DependsOn": null,
+      "Touches": null,
+      "Checks": null,
+      "SerialWith": null,
+      "Done": false,
+      "Proposed": true
+    },
+    "x": {
+      "ID": "x",
+      "Repo": "app",
+      "Title": "Config loader",
+      "Spec": "Do it.\n\n## Acceptance\n\n- ok\n",
+      "SpecHash": "",
+      "DependsOn": null,
+      "Touches": null,
+      "Checks": null,
+      "SerialWith": null,
+      "Done": true,
+      "Proposed": false
+    }
+  }
+}

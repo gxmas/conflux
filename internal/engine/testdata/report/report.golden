@@ -1,0 +1,123 @@
+# Unit report: demo
+
+- Run: demo-20261231-1a2b
+- Final check: passed
+- Cost: $1.60
+
+## Risks
+
+### a: Cache store
+
+- The cache is not safe for concurrent writers.
+
+### b: Cache reader
+
+- A miss storm can load the store.
+- Entries never expire.
+
+## Summary per repo
+
+### app
+
+- Unit branch: conflux/demo, from 1111111
+- Final check failed: /home/me/.conflux/runs/demo-20261231-1a2b/final-check/app/checks/1-test.log
+- Owned-file review final-check/app/review-1: done
+
+#### a: Cache store
+
+- State: merged at a1a1a1a, attempt 1
+
+- internal/cache with Open and Get
+
+#### b: Cache reader
+
+- State: merged at b1b1b1b, attempt 1
+
+- Reader that falls back to the store on a miss
+
+### lib
+
+- Unit branch: conflux/demo, from 2222222
+
+#### c: Schema table
+
+- State: merged at c1c1c1c, attempt 1
+
+- accounts table schema
+
+#### d: Metrics export
+
+- State: dropped, attempt 1
+
+#### docs-page: Docs page
+
+- State: merged at d1d1d1d, attempt 1
+- Added during the run from a proposal
+
+- docs/cache.md
+
+## Decisions
+
+### a: Cache store
+
+- Fixed the cache size at 128 entries: the spec gives no size.
+
+### b: Cache reader
+
+#### Deviations
+
+- Reads go through Get, not a new Peek: Peek would duplicate Get.
+
+## Conflicts resolved
+
+### Merge 1: b into app
+
+- internal/cache/cache.go (text): kept both the store and the reader changes
+- Overlap review against a: done (/home/me/.conflux/runs/demo-20261231-1a2b/items/b/attempt-1/integrator-2)
+
+## Left out
+
+- d: Metrics export was dropped
+
+### b: Cache reader
+
+- Display width of cached entries: proposed as display-width.
+
+## Proposed follow-ups
+
+- Display width (display-width), proposed by a, b: rejected
+- Docs page (docs-page), proposed by c: added to the run, merged
+
+## Questions
+
+### Q-1, about proposal display-width
+
+Add the proposed item display-width (Display width), proposed by a, b?
+
+Answer: reject (from cli)
+
+### Q-2, about item c
+
+Which table should the schema use?
+
+Answer: accounts (from tuios)
+
+### Q-3, about item d
+
+Metrics export failed: the agent exited with code 1.
+
+Answer: drop (from cli)
+
+### Q-4, about the unit
+
+The final check failed in app.
+
+Answer: retry (from cli)
+
+## Done outside the unit
+
+- x: Config loader (app)
+
+## Outside actions
+
+No tracker was updated and no branch was pushed.

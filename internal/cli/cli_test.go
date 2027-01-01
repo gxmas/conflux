@@ -249,6 +249,14 @@ func TestStatusWithoutEngine(t *testing.T) {
 			t.Errorf("text output lacks %q:\n%s", want, stdout.String())
 		}
 	}
+	stdout.Reset()
+	if code := Run([]string{"status", "--report", "demo-20261230-1a2b"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("report: exit %d, stderr %s", code, stderr.String())
+	}
+	written, err := os.ReadFile(filepath.Join(home, "runs", "demo-20261230-1a2b", "report.md"))
+	if err != nil || string(written) != stdout.String() || !strings.HasPrefix(stdout.String(), "# Unit report: demo\n") {
+		t.Errorf("report printed %q, report.md holds %q (%v)", stdout.String(), written, err)
+	}
 	if _, err := os.Stat(filepath.Join(home, "engine.sock")); !os.IsNotExist(err) {
 		t.Error("status created a socket")
 	}
@@ -266,6 +274,14 @@ func TestStatusErrors(t *testing.T) {
 	}
 	if code := Run([]string{"status", "a", "b"}, &stdout, &stderr); code != 2 {
 		t.Errorf("two runs: exit %d", code)
+	}
+	for _, args := range [][]string{{"status", "--report"}, {"status", "--report", "--follow", "a"}} {
+		if code := Run(args, &stdout, &stderr); code != 2 {
+			t.Errorf("%q: exit %d, want 2", args, code)
+		}
+	}
+	if code := Run([]string{"status", "--report", "nope"}, &stdout, &stderr); code != 1 {
+		t.Errorf("report of an unknown run: exit %d", code)
 	}
 	writeStatusRun(t, home)
 	os.Remove(filepath.Join(home, "runs", "demo-20261230-1a2b", "unit.json"))

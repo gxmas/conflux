@@ -87,6 +87,24 @@ once at the start and again after each change.
 }
 ```
 
+## status --report
+
+`conflux status --report --json <run>` builds the run's unit report from
+its files, writes it to `path` (the run's `report.md`, replacing the one
+written when the run completed, if any) and prints it in `report`, as
+Markdown. It works while the engine is down and on a run that hasn't
+ended; its sections are, in order: Risks, Summary per repo, Decisions,
+Conflicts resolved, Left out, Proposed follow-ups, Questions, Done outside
+the unit, Outside actions.
+
+```json status-report
+{
+  "run_id": "demo-20261231-1a2b",
+  "path": "/home/me/.conflux/runs/demo-20261231-1a2b/report.md",
+  "report": "# Unit report: demo\n\n- Run: demo-20261231-1a2b\n..."
+}
+```
+
 ## answer
 
 `conflux answer --json <run> <question-id> <answer>` answers a question.
