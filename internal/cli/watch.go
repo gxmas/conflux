@@ -33,16 +33,39 @@ const (
 // watchPoll is how often watch looks for new transcript lines and attempts.
 var watchPoll = 100 * time.Millisecond
 
-// runWatch handles `conflux watch <run> <item>`: it follows the transcript
-// of the item's latest attempt, printing text and tool use, and moves on to
-// a newer attempt when one starts. It reads files only, so it works with
-// the engine stopped, and runs until interrupted.
+// What a line of `conflux watch --json` reports: the wait for the first
+// attempt, the start of an attempt, or a transcript line.
+const (
+	watchWaiting = "waiting"
+	watchAttempt = "attempt"
+	watchLine    = "line"
+)
+
+// watchEvent is one line of `conflux watch --json`. Attempt is 0 while
+// waiting; Text is set for a transcript line only.
+type watchEvent struct {
+	Event   string `json:"event"`
+	Attempt int    `json:"attempt"`
+	Text    string `json:"text"`
+}
+
+// runWatch handles `conflux watch [--json] <run> <item>`: it follows the
+// transcript of the item's latest attempt, printing text and tool use, and
+// moves on to a newer attempt when one starts. With --json each printed
+// line is a watchEvent on a line of its own. It reads files only, so it
+// works with the engine stopped, and runs until interrupted.
 func runWatch(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[1], "-") {
-		fmt.Fprintln(stderr, "usage: conflux watch <run> <item>")
+	fs := newFlagSet(stderr, "usage: conflux watch [--json] <run> <item>")
+	asJSON := fs.Bool("json", false, jsonFlagHelp)
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return usageExit(err)
+	}
+	if len(pos) != 2 || pos[0] == "" || pos[1] == "" {
+		fs.Usage()
 		return 2
 	}
-	home, runID, item := config.Home(), args[0], args[1]
+	home, runID, item := config.Home(), pos[0], pos[1]
 	runDir := engine.RunDir(home, runID)
 	if _, err := os.Stat(filepath.Join(runDir, core.EventsFile)); err != nil {
 		fmt.Fprintf(stderr, "conflux: no run %q in %s\n", runID, filepath.Join(home, engine.RunsDir))
@@ -58,6 +81,22 @@ func runWatch(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
 
+	enc := json.NewEncoder(stdout)
+	emit := func(ev watchEvent) {
+		if *asJSON {
+			enc.Encode(ev)
+			return
+		}
+		switch ev.Event {
+		case watchWaiting:
+			fmt.Fprintf(stdout, "-- waiting for %s to start\n", item)
+		case watchAttempt:
+			fmt.Fprintf(stdout, "-- attempt %d\n", ev.Attempt)
+		default:
+			fmt.Fprintln(stdout, ev.Text)
+		}
+	}
+
 	itemDir := filepath.Join(runDir, itemsDir, item)
 	attempt := 0
 	var offset int64
@@ -66,10 +105,10 @@ func runWatch(args []string, stdout, stderr io.Writer) int {
 	for {
 		if n := latestAttempt(itemDir); n > attempt {
 			attempt, offset, partial = n, 0, nil
-			fmt.Fprintf(stdout, "-- attempt %d\n", attempt)
+			emit(watchEvent{Event: watchAttempt, Attempt: attempt})
 		}
 		if attempt == 0 && !waiting {
-			fmt.Fprintf(stdout, "-- waiting for %s to start\n", item)
+			emit(watchEvent{Event: watchWaiting})
 			waiting = true
 		}
 		if attempt > 0 {
@@ -87,7 +126,7 @@ func runWatch(args []string, stdout, stderr io.Writer) int {
 					break
 				}
 				for _, l := range transcriptLines(partial[:i]) {
-					fmt.Fprintln(stdout, l)
+					emit(watchEvent{Event: watchLine, Attempt: attempt, Text: l})
 				}
 				partial = partial[i+1:]
 			}

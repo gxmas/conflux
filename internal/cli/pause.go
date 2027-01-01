@@ -7,13 +7,17 @@ import (
 	"github.com/gxmas/conflux/internal/rpc"
 )
 
-// runPause handles `conflux pause [--now] <run>`. Without --now, running
-// items finish and nothing new starts or merges; with --now, their agents
-// are stopped at once and their worktrees kept, for `conflux resume`.
+// runPause handles `conflux pause [--now] [--json] <run>`. Without --now,
+// running items finish and nothing new starts or merges; with --now, their
+// agents are stopped at once and their worktrees kept, for `conflux
+// resume`.
 func runPause(args []string, stdout, stderr io.Writer) int {
-	runID, now, err := parseRunFlag(args, stderr, "usage: conflux pause [--now] <run>", "now", "stop running agents at once")
+	fs := newFlagSet(stderr, "usage: conflux pause [--now] [--json] <run>")
+	now := fs.Bool("now", false, "stop running agents at once")
+	asJSON := fs.Bool("json", false, jsonFlagHelp)
+	runID, err := parseOne(fs, args)
 	if err != nil {
 		return usageExit(err)
 	}
-	return callEngine(rpc.CmdPause, engine.PauseArgs{RunID: runID, Now: now}, "paused "+runID, stdout, stderr)
+	return callControl(rpc.CmdPause, engine.PauseArgs{RunID: runID, Now: *now}, runID, "paused", *asJSON, stdout, stderr)
 }

@@ -12,7 +12,7 @@ func TestExportProposedUsage(t *testing.T) {
 		if code := Run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
-		if !strings.Contains(stderr.String(), "usage: conflux export-proposed <run> [--to <dir>]") {
+		if !strings.Contains(stderr.String(), "usage: conflux export-proposed [--json] <run> [--to <dir>]") {
 			t.Errorf("%q: stderr = %q", args, stderr.String())
 		}
 	}

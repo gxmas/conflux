@@ -9,16 +9,19 @@ import (
 	"github.com/gxmas/conflux/internal/rpc"
 )
 
-// runStart handles `conflux start <unit-folder>`: the engine checks the
-// unit and starts a run; the run ID is printed. A refused unit prints the
-// engine's message listing every problem and exits 1.
+// runStart handles `conflux start [--json] <unit-folder>`: the engine
+// checks the unit and starts a run; the run ID is printed, or with --json
+// the engine's reply ({"run_id": ...}). A refused unit prints the engine's
+// message listing every problem and exits 1.
 func runStart(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || args[0] == "" {
-		fmt.Fprintln(stderr, "usage: conflux start <unit-folder>")
-		return 2
+	fs := newFlagSet(stderr, "usage: conflux start [--json] <unit-folder>")
+	asJSON := fs.Bool("json", false, jsonFlagHelp)
+	folder, err := parseOne(fs, args)
+	if err != nil {
+		return usageExit(err)
 	}
 	// The engine runs in another directory: send an absolute path.
-	dir, err := filepath.Abs(args[0])
+	dir, err := filepath.Abs(folder)
 	if err != nil {
 		fmt.Fprintf(stderr, "conflux start: %v\n", err)
 		return 1
@@ -33,6 +36,9 @@ func runStart(args []string, stdout, stderr io.Writer) int {
 	if err := client.Call(rpc.CmdStart, engine.StartArgs{Folder: dir}, &out); err != nil {
 		printCallError(stderr, "start", err)
 		return 1
+	}
+	if *asJSON {
+		return printJSON(stdout, stderr, out)
 	}
 	fmt.Fprintf(stdout, "started run %s\n", out.RunID)
 	return 0
