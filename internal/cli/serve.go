@@ -9,13 +9,15 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/gxmas/conflux/internal/agent/noop"
 	"github.com/gxmas/conflux/internal/config"
 	"github.com/gxmas/conflux/internal/engine"
 	"github.com/gxmas/conflux/internal/notify"
 )
 
 // runServe handles `conflux serve [--json]`: it runs the engine, with the
-// configured notifiers, until SIGINT or SIGTERM. A second engine for the
+// configured notifiers and the fake-noop adapter available to dry runs
+// (`agent: fake-noop` in the config), until SIGINT or SIGTERM. A second engine for the
 // same home exits 1 with "engine already running (pid N)". It prints
 // nothing on stdout, so --json is accepted and changes nothing; the engine
 // logs to stderr.
@@ -29,6 +31,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	e := engine.New(config.Home(), stderr)
 	e.SetNotifiers(configuredNotifiers(stderr)...)
+	e.RegisterAdapter(noop.Name, noop.New())
 	if err := e.ListenAndServe(ctx); err != nil {
 		if errors.Is(err, engine.ErrAlreadyRunning) {
 			fmt.Fprintf(stderr, "conflux: %v\n", err)
