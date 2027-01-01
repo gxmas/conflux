@@ -271,3 +271,88 @@ func TestCrashMergeBranchMoved(t *testing.T) {
 		t.Errorf("human commit on the unit branch: %q", got)
 	}
 }
+
+// TestRestartRerunsCutShortChecks: the engine stops while item a's checks
+// run, so a stays verifying; the next engine runs the checks again and the
+// unit completes.
+func TestRestartRerunsCutShortChecks(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	repo := newRepo(t, true)
+	unit := newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app"})
+	setChecks(t, unit, "a", "sleep 1")
+	scripts := map[string][]fake.Action{"a/1": writeA("a\n")}
+
+	first := engine.New(home, nil)
+	first.SetConfig(&config.Config{Agent: fake.Name})
+	first.RegisterAdapter(fake.Name, fake.New(scripts))
+	stop := serve(t, first)
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, home, runID, core.EvCheckStarted)
+	stop()
+
+	startEngine(t, home, scripts)
+	events := waitEvent(t, home, runID, core.EvUnitComplete)
+	starts := 0
+	for _, ev := range events {
+		if ev.Item == "a" && ev.Type == core.EvItemStarted {
+			starts++
+		}
+	}
+	if starts != 1 {
+		t.Errorf("a started %d times, want 1", starts)
+	}
+	kinds := checkKinds(t, events, "a")
+	runs := 0
+	for _, k := range kinds {
+		if k == core.CheckItem {
+			runs++
+		}
+	}
+	// Twice while verifying (cut short, then again), once on the merge
+	// candidate.
+	if runs != 3 {
+		t.Errorf("a's checks ran %d times, want 3: %v", runs, kinds)
+	}
+}
+
+// TestPauseNowSurvivesRestart: the engine stops while the run is paused
+// with "pause now"; the next engine keeps item a stopped until resume, then
+// restarts it with the same attempt and the unit completes.
+func TestPauseNowSurvivesRestart(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	repo := newRepo(t, true)
+	unit := newUnit(t, "demo", map[string]string{"app": repo}, map[string]string{"a": "app"})
+	scripts := map[string][]fake.Action{"a/1": sleepThenDone("a.txt")}
+
+	first := engine.New(home, nil)
+	first.SetConfig(&config.Config{Agent: fake.Name})
+	first.RegisterAdapter(fake.Name, fake.New(scripts))
+	stop := serve(t, first)
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, home, runID, core.EvItemStarted)
+	if err := first.Pause(runID, true); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+
+	e := startEngine(t, home, scripts)
+	time.Sleep(controlSleep)
+	if got := runState(t, home, runID); got != string(core.UnitPaused) {
+		t.Fatalf("run state %q after restart, want paused", got)
+	}
+	if err := e.Resume(runID); err != nil {
+		t.Fatal(err)
+	}
+	events := waitEvent(t, home, runID, core.EvUnitComplete)
+	if n := countEvents(events, core.EvItemStarted, "a"); n != 2 {
+		t.Errorf("a started %d times, want 2 (the start and the restart on resume):\n%v", n, eventTypes(events))
+	}
+}

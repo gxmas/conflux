@@ -98,9 +98,10 @@ func scanLog(events []eventlog.Event) (logScan, error) {
 // reconcile puts restored run id, of unit u and state s, into the run loop
 // with its log open, so its events go through record, then settles what a
 // stop left half done and schedules the run: merges cut short
-// (settleMergeLocked), worktrees of merged items still on disk, and items
-// whose session was cut short (restartLocked; not while the unit is paused
-// now). The run gets the engine's current config. It returns an error, and
+// (settleMergeLocked), worktrees of merged items still on disk, items
+// whose session was cut short (restartLocked, or on resume while the unit
+// is paused now), checks cut short and failed attempts with no next
+// attempt yet (cutShortSteps). The run gets the engine's current config. It returns an error, and
 // leaves the run out of the loop, when an item's repo has no usable
 // profile, the log can't be read or opened, or the unit already has an
 // active run.
@@ -162,11 +163,42 @@ func (l *runLoop) reconcile(id string, u *model.Unit, s *core.RunState) error {
 		}
 	}
 	l.removeMergedWorktreesLocked(r)
-	if !s.PausedNow {
+	verifying, failed := cutShortSteps(s, sc.interrupted)
+	if s.PausedNow {
+		// Resume restarts them, as after a "pause now" in this process.
+		r.interrupted = map[string]bool{}
+		for _, item := range sc.interrupted {
+			r.interrupted[item] = true
+		}
+	} else {
 		l.restartLocked(r, sc.interrupted)
+	}
+	for _, item := range verifying {
+		l.startChecksLocked(r, item)
+	}
+	for _, item := range failed {
+		if err := l.retryLocked(r, item); err != nil {
+			l.e.log.Printf("run %s: item %s: %v", r.id, item, err)
+		}
 	}
 	l.scheduleLocked()
 	return nil
+}
+
+// cutShortSteps lists, sorted, the items of s whose step a stop cut short
+// with no session left to finish it: verifying items, whose checks run
+// again, and running items not in interrupted, whose attempt failed and
+// gets its next attempt.
+func cutShortSteps(s *core.RunState, interrupted []string) (verifying, failed []string) {
+	for _, item := range slices.Sorted(maps.Keys(s.Items)) {
+		switch st := s.Items[item]; {
+		case st.State == core.ItemVerifying:
+			verifying = append(verifying, item)
+		case st.State == core.ItemRunning && !slices.Contains(interrupted, item):
+			failed = append(failed, item)
+		}
+	}
+	return verifying, failed
 }
 
 // restoredProfiles loads the profile of every repo of u for a restored run.
@@ -261,7 +293,8 @@ func (l *runLoop) removeMergedWorktreesLocked(r *activeRun) {
 // restartLocked restarts those of items that are running, each in its kept
 // worktree with its current attempt, which core counts in Interrupted and
 // not as an attempt. An item whose session wrote its outcome before it was
-// cut short gets that outcome recorded instead. It is for items whose
+// cut short gets that outcome recorded instead, and a failed one its next
+// attempt (retryLocked). It is for items whose
 // session stopped without a result: after a restart (reconcile) or a
 // "pause now". Failures are logged. l.mu must be held.
 func (l *runLoop) restartLocked(r *activeRun, items []string) {
@@ -274,6 +307,10 @@ func (l *runLoop) restartLocked(r *activeRun, items []string) {
 		var err error
 		if existing(filepath.Join(out, agentcli.OutcomeFile)) != "" {
 			err = l.finishLocked(r, item, out, st.Worktree, agent.Exit{}, nil)
+			if err == nil {
+				// Only a failed attempt leaves the item running.
+				err = l.retryLocked(r, item)
+			}
 		} else {
 			err = l.startItemLocked(r, core.StartItem{RunID: r.id, Item: item, Attempt: st.Attempt})
 		}

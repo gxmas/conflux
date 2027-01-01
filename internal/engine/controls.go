@@ -260,15 +260,11 @@ func (l *runLoop) interruptedLocked(r *activeRun, item string) {
 }
 
 // restartInterruptedLocked starts again every item of r whose session
-// "pause now" stopped and has ended: in its kept worktree, with the same
-// attempt, so item.started counts an interrupted attempt. The adapter
-// appends to the attempt's transcript. l.mu must be held.
+// "pause now" stopped and has ended, through restartLocked: in its kept
+// worktree with the same attempt, or with the outcome the session wrote
+// before it stopped. l.mu must be held.
 func (l *runLoop) restartInterruptedLocked(r *activeRun) {
-	for _, item := range slices.Sorted(maps.Keys(r.interrupted)) {
-		delete(r.interrupted, item)
-		si := core.StartItem{RunID: r.id, Item: item, Attempt: r.state.Items[item].Attempt}
-		if err := l.startItemLocked(r, si); err != nil {
-			l.e.log.Printf("run %s: restart of item %s: %v", r.id, item, err)
-		}
-	}
+	items := slices.Sorted(maps.Keys(r.interrupted))
+	clear(r.interrupted)
+	l.restartLocked(r, items)
 }
