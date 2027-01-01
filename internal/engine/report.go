@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gxmas/conflux/internal/agentcli"
 	"github.com/gxmas/conflux/internal/core"
 	"github.com/gxmas/conflux/internal/eventlog"
 	"github.com/gxmas/conflux/internal/model"
@@ -265,11 +266,12 @@ func (f *runFiles) itemSection(id, name string) string {
 	return body
 }
 
-// saysNone reports whether a section body is empty or only "none" (as
-// "None.", "- none" and the like).
+// saysNone reports whether a section body is empty or only says there is
+// nothing, by the rule conflux-agent done applies (agentcli.IsNone): "None.",
+// "- nothing" and the like.
 func saysNone(body string) bool {
-	s := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(body, "- "), "."))
-	return s == "" || strings.EqualFold(s, noneText)
+	s := strings.TrimSpace(strings.TrimPrefix(body, "- "))
+	return s == "" || agentcli.IsNone(s)
 }
 
 // reportIDs returns the IDs of the items with a report, sorted.

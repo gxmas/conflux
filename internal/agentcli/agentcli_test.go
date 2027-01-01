@@ -584,3 +584,14 @@ func TestHelp(t *testing.T) {
 		t.Errorf("done -h: exit %d, want 0", code)
 	}
 }
+
+func TestIsNone(t *testing.T) {
+	for entry, want := range map[string]bool{
+		"none": true, "None.": true, "Nothing": true, " nothing. ": true,
+		"none yet": false, "the parser": false, "": false,
+	} {
+		if got := IsNone(entry); got != want {
+			t.Errorf("IsNone(%q) = %v, want %v", entry, got, want)
+		}
+	}
+}

@@ -422,7 +422,7 @@ func CheckReport(report string, proposals []string) (int, error) {
 			continue
 		}
 		entry := strings.TrimSpace(m[1])
-		if noneRe.MatchString(entry) || questionRe.MatchString(entry) || namesProposal(entry, proposals) {
+		if IsNone(entry) || questionRe.MatchString(entry) || namesProposal(entry, proposals) {
 			continue
 		}
 		bad = append(bad, entry)
@@ -440,6 +440,12 @@ func CheckReport(report string, proposals []string) (int, error) {
 		return len(lines), refuse("%s", strings.Join(problems, "; and "))
 	}
 	return len(lines), nil
+}
+
+// IsNone reports whether a report entry says there is nothing: "none" or
+// "nothing", in any case, with an optional final period.
+func IsNone(entry string) bool {
+	return noneRe.MatchString(strings.TrimSpace(entry))
 }
 
 func namesProposal(entry string, proposals []string) bool {

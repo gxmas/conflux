@@ -27,3 +27,16 @@ func TestOverlapItems(t *testing.T) {
 		})
 	}
 }
+
+// TestSaysNoneMatchesDone: the unit report treats a section as empty by the
+// same rule conflux-agent done accepts, so "Nothing." is not listed.
+func TestSaysNoneMatchesDone(t *testing.T) {
+	for body, want := range map[string]bool{
+		"": true, "None.": true, "- nothing": true, "Nothing.": true,
+		"- the parser": false,
+	} {
+		if got := saysNone(body); got != want {
+			t.Errorf("saysNone(%q) = %v, want %v", body, got, want)
+		}
+	}
+}
