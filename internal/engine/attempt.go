@@ -38,7 +38,7 @@ func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (pr
 	system, text := prompt.ItemPrompt(prompt.ItemInput{
 		Run:             r.state,
 		Item:            si.Item,
-		Reports:         r.reports(home),
+		Reports:         readReports(r.dir, r.state),
 		Profile:         r.profiles[r.unit.Items[si.Item].Repo],
 		Attempt:         si.Attempt,
 		MaxAttempts:     r.state.AttemptLimit(si.Item),
@@ -75,16 +75,16 @@ func writePromptFiles(out, system, text string) (promptPath, systemPath string, 
 	return promptPath, systemPath, nil
 }
 
-// reports returns the reports of the run's finished items, by item ID, read
-// from the attempt that finished each one. Items whose report can't be read
-// are left out.
-func (r *activeRun) reports(home string) map[string]string {
+// readReports returns the reports of the finished items of s, the state of
+// the run in runDir, by item ID, read from the attempt that finished each
+// one. Items whose report can't be read are left out.
+func readReports(runDir string, s *core.RunState) map[string]string {
 	reports := map[string]string{}
-	for id, st := range r.state.Items {
+	for id, st := range s.Items {
 		if st.Commit == "" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(AttemptDir(home, r.id, id, st.Attempt), agentcli.ReportFile))
+		data, err := os.ReadFile(filepath.Join(attemptDirIn(runDir, id, st.Attempt), agentcli.ReportFile))
 		if err == nil {
 			reports[id] = string(data)
 		}

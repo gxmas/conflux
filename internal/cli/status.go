@@ -10,22 +10,31 @@ import (
 	"github.com/gxmas/conflux/internal/engine"
 )
 
-// runStatus handles `conflux status [--json] [--follow] [<run>]`. It reads
-// the runs' files directly and never talks to the engine, so it works while
-// the engine is down. It exits 1 when a run can't be read (the others are
+// statusUsage is the usage of status.
+const statusUsage = "usage: conflux status [--json] [--follow] [<run>]\n       conflux status --report [--json] <run>"
+
+// runStatus handles `conflux status [--json] [--follow] [<run>]` and
+// `conflux status --report [--json] <run>`. It reads the runs' files
+// directly and never talks to the engine, so it works while the engine is
+// down. It exits 1 when a run can't be read (the others are
 // still printed). With --follow it prints the status again each time an
-// event is appended, until interrupted.
+// event is appended, until interrupted. With --report it writes the run's
+// unit report (printReport) instead.
 func runStatus(args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet(stderr, "usage: conflux status [--json] [--follow] [<run>]")
+	fs := newFlagSet(stderr, statusUsage)
 	asJSON := fs.Bool("json", false, jsonFlagHelp)
 	follow := fs.Bool("follow", false, "print the status again after each new event")
+	report := fs.Bool("report", false, "write the run's unit report to its report.md and print it")
 	runs, err := parseFlags(fs, args)
 	if err != nil {
 		return usageExit(err)
 	}
-	if len(runs) > 1 {
+	if len(runs) > 1 || (*report && (*follow || len(runs) == 0)) {
 		fs.Usage()
 		return 2
+	}
+	if *report {
+		return printReport(runs[0], *asJSON, stdout, stderr)
 	}
 	runID := ""
 	if len(runs) == 1 {
@@ -53,6 +62,29 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
+	return 0
+}
+
+// reportResult is the --json output of status --report: the run, the
+// path of the report.md written and the report.
+type reportResult struct {
+	RunID  string `json:"run_id"`
+	Path   string `json:"path"`
+	Report string `json:"report"`
+}
+
+// printReport writes the unit report of runID (engine.WriteRunReport) and
+// prints it, or its reportResult with asJSON. It returns the exit code.
+func printReport(runID string, asJSON bool, stdout, stderr io.Writer) int {
+	path, text, err := engine.WriteRunReport(config.Home(), runID)
+	if err != nil {
+		fmt.Fprintf(stderr, "conflux: %v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(stdout, stderr, reportResult{RunID: runID, Path: path, Report: text})
+	}
+	fmt.Fprint(stdout, text)
 	return 0
 }
 

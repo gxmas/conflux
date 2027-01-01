@@ -1,0 +1,20 @@
+{
+  "repo": "app",
+  "items": [
+    "b"
+  ],
+  "conflicts": [
+    {
+      "file": "internal/cache/cache.go",
+      "kind": "text",
+      "note": "kept both the store and the reader changes"
+    }
+  ],
+  "overlap": {
+    "items": [
+      "a"
+    ],
+    "outcome": "done",
+    "output": "/home/me/.conflux/runs/demo-20261231-1a2b/items/b/attempt-1/integrator-2"
+  }
+}

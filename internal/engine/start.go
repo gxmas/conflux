@@ -315,7 +315,12 @@ func ItemBranch(runID, item string) string {
 // AttemptDir is the output folder of an attempt:
 // runs/<run>/items/<item>/attempt-<n>.
 func AttemptDir(home, runID, item string, attempt int) string {
-	return filepath.Join(RunDir(home, runID), ItemsDir, item, fmt.Sprintf("attempt-%d", attempt))
+	return attemptDirIn(RunDir(home, runID), item, attempt)
+}
+
+// attemptDirIn is the output folder of an attempt of the run in runDir.
+func attemptDirIn(runDir, item string, attempt int) string {
+	return filepath.Join(runDir, ItemsDir, item, fmt.Sprintf("attempt-%d", attempt))
 }
 
 // worktreePath is <root>/<run>/<repo>/<item>, where root is the config's

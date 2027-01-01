@@ -42,7 +42,7 @@ func init() {
 		{"serve", "run the engine in the foreground", runServe},
 		{"skill", "install the agent skill (skill install [--dir <path>] [--force])", runSkill},
 		{"start", "start a run of a unit (start <unit-folder>)", runStart},
-		{"status", "show runs, items and questions (status [--follow] [<run>])", runStatus},
+		{"status", "show runs, items and questions (status [--follow] [<run>]), or write a run's report (status --report <run>)", runStatus},
 		{"version", "print the version", runVersion},
 		{"watch", "follow an item's agent transcript (watch <run> <item>)", runWatch},
 	}

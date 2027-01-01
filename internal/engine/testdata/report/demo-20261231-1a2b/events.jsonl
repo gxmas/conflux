@@ -1,0 +1,57 @@
+{"seq":1,"t":"2026-12-31T10:00:00Z","v":1,"type":"run.started","data":{"unit":"demo","base_commits":{"app":"1111111","lib":"2222222"}}}
+{"seq":2,"t":"2026-12-31T10:01:00Z","v":1,"type":"item.started","repo":"app","item":"a","data":{"attempt":1,"worktree":"/home/me/.conflux/worktrees/demo-20261231-1a2b/app/a","branch":"conflux/demo-20261231-1a2b/a","base_commit":"1111111"}}
+{"seq":3,"t":"2026-12-31T10:02:00Z","v":1,"type":"cost.spent","repo":"app","item":"a","data":{"cost_usd":0.5}}
+{"seq":4,"t":"2026-12-31T10:03:00Z","v":1,"type":"item.finished","repo":"app","item":"a","data":{"commit":"aaaa001"}}
+{"seq":5,"t":"2026-12-31T10:04:00Z","v":1,"type":"item.proposed","data":{"id":"display-width","title":"Display width","by":["a"]}}
+{"seq":6,"t":"2026-12-31T10:05:00Z","v":1,"type":"verify.started","repo":"app","item":"a"}
+{"seq":7,"t":"2026-12-31T10:06:00Z","v":1,"type":"verify.passed","repo":"app","item":"a"}
+{"seq":8,"t":"2026-12-31T10:07:00Z","v":1,"type":"item.queued","repo":"app","item":"a"}
+{"seq":9,"t":"2026-12-31T10:08:00Z","v":1,"type":"batch.started","data":{"repo":"app","items":["a"]}}
+{"seq":10,"t":"2026-12-31T10:09:00Z","v":1,"type":"merge.candidate","data":{"repo":"app","commit":"a1a1a1a","items":["a"]}}
+{"seq":11,"t":"2026-12-31T10:10:00Z","v":1,"type":"item.merged","repo":"app","item":"a","data":{"commit":"a1a1a1a"}}
+{"seq":12,"t":"2026-12-31T10:11:00Z","v":1,"type":"item.started","repo":"app","item":"b","data":{"attempt":1,"worktree":"/home/me/.conflux/worktrees/demo-20261231-1a2b/app/b","branch":"conflux/demo-20261231-1a2b/b","base_commit":"1111111"}}
+{"seq":13,"t":"2026-12-31T10:12:00Z","v":1,"type":"item.started","repo":"lib","item":"c","data":{"attempt":1,"worktree":"/home/me/.conflux/worktrees/demo-20261231-1a2b/lib/c","branch":"conflux/demo-20261231-1a2b/c","base_commit":"1111111"}}
+{"seq":14,"t":"2026-12-31T10:13:00Z","v":1,"type":"item.started","repo":"lib","item":"d","data":{"attempt":1,"worktree":"/home/me/.conflux/worktrees/demo-20261231-1a2b/lib/d","branch":"conflux/demo-20261231-1a2b/d","base_commit":"1111111"}}
+{"seq":15,"t":"2026-12-31T10:14:00Z","v":1,"type":"cost.spent","repo":"app","item":"b","data":{"cost_usd":0.75}}
+{"seq":16,"t":"2026-12-31T10:15:00Z","v":1,"type":"item.finished","repo":"app","item":"b","data":{"commit":"bbbb001"}}
+{"seq":17,"t":"2026-12-31T10:16:00Z","v":1,"type":"item.proposed","data":{"id":"display-width","title":"Display width","by":["a","b"]}}
+{"seq":18,"t":"2026-12-31T10:17:00Z","v":1,"type":"question.asked","data":{"id":"Q-1","proposal":"display-width","text":"Add the proposed item display-width (Display width), proposed by a, b?","options":["accept","reject"],"recommendation":"accept"}}
+{"seq":19,"t":"2026-12-31T10:18:00Z","v":1,"type":"verify.started","repo":"app","item":"b"}
+{"seq":20,"t":"2026-12-31T10:19:00Z","v":1,"type":"verify.passed","repo":"app","item":"b"}
+{"seq":21,"t":"2026-12-31T10:20:00Z","v":1,"type":"item.queued","repo":"app","item":"b"}
+{"seq":22,"t":"2026-12-31T10:21:00Z","v":1,"type":"batch.started","data":{"repo":"app","items":["b"]}}
+{"seq":23,"t":"2026-12-31T10:22:00Z","v":1,"type":"merge.candidate","data":{"repo":"app","commit":"b1b1b1b","items":["b"]}}
+{"seq":24,"t":"2026-12-31T10:23:00Z","v":1,"type":"item.merged","repo":"app","item":"b","data":{"commit":"b1b1b1b"}}
+{"seq":25,"t":"2026-12-31T10:24:00Z","v":1,"type":"question.answered","data":{"id":"Q-1","answer":"reject","channel":"cli"}}
+{"seq":26,"t":"2026-12-31T10:25:00Z","v":1,"type":"item.asked","repo":"lib","item":"c","data":{"question_id":"Q-2"}}
+{"seq":27,"t":"2026-12-31T10:26:00Z","v":1,"type":"question.asked","data":{"id":"Q-2","item":"c","text":"Which table should the schema use?","options":["users","accounts"],"recommendation":"accounts"}}
+{"seq":28,"t":"2026-12-31T10:27:00Z","v":1,"type":"question.answered","data":{"id":"Q-2","answer":"accounts","channel":"tuios"}}
+{"seq":29,"t":"2026-12-31T10:28:00Z","v":1,"type":"item.started","repo":"lib","item":"c","data":{"attempt":1,"worktree":"/home/me/.conflux/worktrees/demo-20261231-1a2b/lib/c","branch":"conflux/demo-20261231-1a2b/c","base_commit":"1111111"}}
+{"seq":30,"t":"2026-12-31T10:29:00Z","v":1,"type":"cost.spent","repo":"lib","item":"c","data":{"cost_usd":0.25}}
+{"seq":31,"t":"2026-12-31T10:30:00Z","v":1,"type":"item.finished","repo":"lib","item":"c","data":{"commit":"cccc001"}}
+{"seq":32,"t":"2026-12-31T10:31:00Z","v":1,"type":"item.proposed","data":{"id":"docs-page","title":"Docs page","by":["c"]}}
+{"seq":33,"t":"2026-12-31T10:32:00Z","v":1,"type":"item.added","data":{"id":"docs-page"}}
+{"seq":34,"t":"2026-12-31T10:33:00Z","v":1,"type":"verify.started","repo":"lib","item":"c"}
+{"seq":35,"t":"2026-12-31T10:34:00Z","v":1,"type":"verify.passed","repo":"lib","item":"c"}
+{"seq":36,"t":"2026-12-31T10:35:00Z","v":1,"type":"item.queued","repo":"lib","item":"c"}
+{"seq":37,"t":"2026-12-31T10:36:00Z","v":1,"type":"batch.started","data":{"repo":"lib","items":["c"]}}
+{"seq":38,"t":"2026-12-31T10:37:00Z","v":1,"type":"merge.candidate","data":{"repo":"lib","commit":"c1c1c1c","items":["c"]}}
+{"seq":39,"t":"2026-12-31T10:38:00Z","v":1,"type":"item.merged","repo":"lib","item":"c","data":{"commit":"c1c1c1c"}}
+{"seq":40,"t":"2026-12-31T10:39:00Z","v":1,"type":"item.failed","repo":"lib","item":"d","data":{"reason":"agent exited with code 1"}}
+{"seq":41,"t":"2026-12-31T10:40:00Z","v":1,"type":"question.asked","data":{"id":"Q-3","item":"d","text":"Metrics export failed: the agent exited with code 1.","options":["retry","drop"],"recommendation":"drop"}}
+{"seq":42,"t":"2026-12-31T10:41:00Z","v":1,"type":"question.answered","data":{"id":"Q-3","answer":"drop","channel":"cli"}}
+{"seq":43,"t":"2026-12-31T10:42:00Z","v":1,"type":"item.started","repo":"lib","item":"docs-page","data":{"attempt":1,"worktree":"/home/me/.conflux/worktrees/demo-20261231-1a2b/lib/docs-page","branch":"conflux/demo-20261231-1a2b/docs-page","base_commit":"1111111"}}
+{"seq":44,"t":"2026-12-31T10:43:00Z","v":1,"type":"item.finished","repo":"lib","item":"docs-page","data":{"commit":"dddd001"}}
+{"seq":45,"t":"2026-12-31T10:44:00Z","v":1,"type":"verify.started","repo":"lib","item":"docs-page"}
+{"seq":46,"t":"2026-12-31T10:45:00Z","v":1,"type":"verify.passed","repo":"lib","item":"docs-page"}
+{"seq":47,"t":"2026-12-31T10:46:00Z","v":1,"type":"item.queued","repo":"lib","item":"docs-page"}
+{"seq":48,"t":"2026-12-31T10:47:00Z","v":1,"type":"batch.started","data":{"repo":"lib","items":["docs-page"]}}
+{"seq":49,"t":"2026-12-31T10:48:00Z","v":1,"type":"merge.candidate","data":{"repo":"lib","commit":"d1d1d1d","items":["docs-page"]}}
+{"seq":50,"t":"2026-12-31T10:49:00Z","v":1,"type":"item.merged","repo":"lib","item":"docs-page","data":{"commit":"d1d1d1d"}}
+{"seq":51,"t":"2026-12-31T10:50:00Z","v":1,"type":"final_check.started"}
+{"seq":52,"t":"2026-12-31T10:51:00Z","v":1,"type":"cost.spent","data":{"cost_usd":0.1}}
+{"seq":53,"t":"2026-12-31T10:52:00Z","v":1,"type":"final_check.failed","data":{"repo":"app","log":"/home/me/.conflux/runs/demo-20261231-1a2b/final-check/app/checks/1-test.log"}}
+{"seq":54,"t":"2026-12-31T10:53:00Z","v":1,"type":"question.asked","data":{"id":"Q-4","text":"The final check failed in app.","options":["retry"],"recommendation":"retry"}}
+{"seq":55,"t":"2026-12-31T10:54:00Z","v":1,"type":"question.answered","data":{"id":"Q-4","answer":"retry","channel":"cli"}}
+{"seq":56,"t":"2026-12-31T10:55:00Z","v":1,"type":"final_check.started"}
+{"seq":57,"t":"2026-12-31T10:56:00Z","v":1,"type":"final_check.passed"}
