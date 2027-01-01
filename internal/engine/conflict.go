@@ -62,8 +62,8 @@ var conflictMarkers = [][]byte{[]byte("<<<<<<<"), []byte(">>>>>>>")}
 // conflictAnswerHelp ends a question about an item's conflicts.
 const conflictAnswerHelp = "Answer retry to send the item back to its agent, drop to drop it, or say which change wins: the item then merges again, with your answer given to the integrator."
 
-// errStopped is returned by runIntegrator when "pause now" stopped the
-// session.
+// errStopped is returned by runIntegratorSession when "pause now" stopped
+// the session.
 var errStopped = errors.New("the integrator session was stopped by pause now")
 
 // MergeRecord is a merge record, <run>/merges/<n>.json: the conflicts the
@@ -143,14 +143,13 @@ func (l *runLoop) resolveConflicts(j batchJob, integ, head string, it batchItem,
 
 // runIntegrator starts an integrator session of kind conflict in integ on
 // conflicts, the files conflicted outside owned files by the merge of item
-// it on head in progress there, registered as the item's live session so
-// "pause now" and "cancel" stop it, waits for it and records its cost
-// (cost.spent). Its prompt has the conflicting hunks, sides, the unit
-// goal, the human's answers to questions about the item, and failures, why
-// the earlier sessions on the conflict failed. It returns the session's
-// output folder and how the session ended; a session that can't start
-// ends that way. It returns errStopped when "pause now" stopped the
-// session; any other error means nothing more is to be recorded.
+// it on head in progress there, through runIntegratorSession. Its prompt
+// has the conflicting hunks, sides, the unit goal, the human's answers to
+// questions about the item, and failures, why the earlier sessions on the
+// conflict failed. It returns the session's output folder and how the
+// session ended; a session that can't start ends that way. It returns
+// errStopped when "pause now" stopped the session; any other error means
+// nothing more is to be recorded.
 func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, conflicts []string, sides []prompt.Side, failures []string) (out, ended string, err error) {
 	r := j.r
 	hunks, err := gitx.ConflictDiff(integ, conflicts)
@@ -164,23 +163,37 @@ func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, co
 	if err != nil {
 		return "", "", err
 	}
+	ended, err = l.runIntegratorSession(r, it.id, func() (agent.Session, error) {
+		system, text := prompt.IntegratorPrompt(prompt.KindConflict, hunks, sides, r.unit.Goal)
+		return l.startIntegratorLocked(r, j.repo, it.id, integ, head, out, system, text+integratorContext(answered(r.state, it.id), failures))
+	})
+	return out, ended, err
+}
 
+// runIntegratorSession starts an integrator session with start, called
+// under l.mu, registers it as item's live session so "pause now" and
+// "cancel" stop it, waits for it and records its cost for item
+// (cost.spent); item is "" for a session about the whole run. It returns
+// how the session ended; a session that can't start ends that way. It
+// returns errStopped when "pause now" stopped the session or the run is
+// paused now; any other error means nothing more is to be recorded.
+func (l *runLoop) runIntegratorSession(r *activeRun, item string, start func() (agent.Session, error)) (string, error) {
 	l.mu.Lock()
 	if !l.liveLocked(r) {
 		l.mu.Unlock()
-		return "", "", errNotRecorded
+		return "", errNotRecorded
 	}
 	if r.state.PausedNow {
 		l.mu.Unlock()
-		return "", "", errStopped
+		return "", errStopped
 	}
-	s, err := l.startIntegratorLocked(j, integ, head, out, it, hunks, sides, failures)
+	s, err := start()
 	if err == nil {
-		r.addSession(it.id, s)
+		r.addSession(item, s)
 	}
 	l.mu.Unlock()
 	if err != nil {
-		return out, "the integrator did not start: " + err.Error(), nil
+		return "the integrator did not start: " + err.Error(), nil
 	}
 	for range s.Events() {
 	}
@@ -188,26 +201,26 @@ func (l *runLoop) runIntegrator(j batchJob, integ, head string, it batchItem, co
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	ls := r.endSession(it.id)
+	ls := r.endSession(item)
 	if !l.liveLocked(r) {
-		return "", "", errNotRecorded
+		return "", errNotRecorded
 	}
-	if err := r.spend(it.id, exit.CostUSD); err != nil {
-		return "", "", err
+	if err := r.spend(item, exit.CostUSD); err != nil {
+		return "", err
 	}
 	if ls.stopped {
-		return "", "", errStopped
+		return "", errStopped
 	}
-	return out, exitSummary(exit, werr), nil
+	return exitSummary(exit, werr), nil
 }
 
-// startIntegratorLocked writes the prompt of the integrator session whose
-// output folder is out (see runIntegrator) and starts the session in integ
-// with the adapter the run's config names, the integrator model, the item
-// policy for integ and the agent environment, with CONFLUX_BASE at head.
-// l.mu must be held.
-func (l *runLoop) startIntegratorLocked(j batchJob, integ, head, out string, it batchItem, hunks string, sides []prompt.Side, failures []string) (agent.Session, error) {
-	r := j.r
+// startIntegratorLocked writes the integrator's instructions system and
+// prompt text to its output folder out and starts the session in integ,
+// the integrator worktree of repo, for item ("" for none), with the
+// adapter the run's config names, the integrator model, the item policy
+// for integ and the agent environment, with CONFLUX_BASE at head. l.mu
+// must be held.
+func (l *runLoop) startIntegratorLocked(r *activeRun, repo, item, integ, head, out, system, text string) (agent.Session, error) {
 	a, err := l.adapterLocked(r.cfg)
 	if err != nil {
 		return nil, err
@@ -216,17 +229,16 @@ func (l *runLoop) startIntegratorLocked(j batchJob, integ, head, out string, it 
 	if err != nil {
 		return nil, err
 	}
-	system, text := prompt.IntegratorPrompt(prompt.KindConflict, hunks, sides, r.unit.Goal)
-	promptPath, systemPath, err := writePromptFiles(out, system, text+integratorContext(answered(r.state, it.id), failures))
+	promptPath, systemPath, err := writePromptFiles(out, system, text)
 	if err != nil {
 		return nil, err
 	}
 	bin := filepath.Join(r.dir, BinDir)
-	env := append(agentEnv(l.e.home, bin, out, integ, head), slotEnv(r.id, it.id)...)
+	env := append(agentEnv(l.e.home, bin, out, integ, head), slotEnv(r.id, item)...)
 	return a.Start(l.ctx, agent.Task{
 		Role:           agent.RoleIntegrator,
 		RunID:          r.id,
-		ItemID:         it.id,
+		ItemID:         item,
 		Worktree:       integ,
 		PromptFile:     promptPath,
 		SystemFile:     systemPath,
@@ -235,7 +247,7 @@ func (l *runLoop) startIntegratorLocked(j batchJob, integ, head, out string, it 
 		PathPrepend:    bin,
 		Model:          r.cfg.Models.Integrator,
 		Env:            append(env, agentcli.EnvRole+"="+string(agent.RoleIntegrator)),
-		Policy:         itemPolicy(prepared{worktree: integ, gitDir: gitDir}, r.profiles[j.repo], a.Capabilities().Hosts),
+		Policy:         itemPolicy(prepared{worktree: integ, gitDir: gitDir}, r.profiles[repo], a.Capabilities().Hosts),
 		TimeLimit:      r.unit.Settings.Budgets.AttemptTime,
 	})
 }
@@ -253,7 +265,7 @@ func answered(s *core.RunState, item string) []*core.Question {
 }
 
 // integratorContext is the end of an integrator's prompt: the human's
-// answers to qs, and failures, why the earlier sessions on the conflict
+// answers to qs, and failures, why the earlier sessions on the task
 // failed; "" when there are neither.
 func integratorContext(qs []*core.Question, failures []string) string {
 	var b strings.Builder
@@ -264,7 +276,7 @@ func integratorContext(qs []*core.Question, failures []string) string {
 		}
 	}
 	if len(failures) > 0 {
-		b.WriteString("\n## Earlier sessions on this conflict\n\n")
+		b.WriteString("\n## Earlier sessions on this task\n\n")
 		for i, f := range failures {
 			fmt.Fprintf(&b, "- Session %d failed: %s\n", i+1, f)
 		}

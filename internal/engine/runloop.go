@@ -72,6 +72,9 @@ type activeRun struct {
 	// retryOnResume holds the running items whose attempt failed while the
 	// run was paused; their next attempt starts on resume.
 	retryOnResume map[string]bool
+	// finalChecking is set while this process runs the run's final check
+	// (finalcheck.go).
+	finalChecking bool
 }
 
 func newRunLoop(e *Engine) *runLoop {
@@ -230,7 +233,7 @@ func (r *activeRun) record(typ, item string, data any) error {
 }
 
 // scheduleLocked asks core.Decide what to do, starts the items it names,
-// hands merges and completion to integrateLocked, then notifies runs that
+// hands merges, the final check and completion to integrateLocked, then notifies runs that
 // became complete, stuck or failed their final check. l.mu must be held.
 func (l *runLoop) scheduleLocked() {
 	if l.closed {

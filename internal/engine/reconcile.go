@@ -100,8 +100,10 @@ func scanLog(events []eventlog.Event) (logScan, error) {
 // stop left half done and schedules the run: merges cut short
 // (settleMergeLocked), worktrees of merged items still on disk, items
 // whose session or verifying step was cut short (restartLocked, or on
-// resume while the unit is paused now), and failed attempts with no next
-// attempt yet (cutShortSteps). The run gets the engine's current config.
+// resume while the unit is paused now), failed attempts with no next
+// attempt yet (cutShortSteps), and a final check cut short, which runs
+// again (on resume while the unit is paused). The run gets the engine's
+// current config.
 // It returns an error, and leaves the run out of the loop, when an item's
 // repo has no usable profile, the log can't be read or opened, or the unit
 // already has an active run.
@@ -179,6 +181,7 @@ func (l *runLoop) reconcile(id string, u *model.Unit, s *core.RunState) error {
 			l.e.log.Printf("run %s: item %s: %v", r.id, item, err)
 		}
 	}
+	l.resumeFinalCheckLocked(r)
 	l.scheduleLocked()
 	return nil
 }

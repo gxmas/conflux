@@ -390,3 +390,24 @@ func TestRestorePathsDeletesMissing(t *testing.T) {
 		t.Errorf("new.txt still there: %v", err)
 	}
 }
+
+func TestCommit(t *testing.T) {
+	r, base := newRepo(t)
+	write(t, filepath.Join(r.Dir, "a.txt"), "a2\n")
+	if err := Stage(r.Dir, []string{"a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := Commit(r.Dir, "Change a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, r.Dir, "show", "-s", "--format=%P %s", commit); got != base+" Change a" {
+		t.Errorf("commit = %q, want parent %s and the message", got, base)
+	}
+	if _, err := Commit(r.Dir, ""); err == nil {
+		t.Error("Commit with an empty message: want error")
+	}
+	if _, err := Commit(r.Dir, "Nothing staged"); err == nil {
+		t.Error("Commit with nothing staged: want error")
+	}
+}

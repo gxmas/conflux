@@ -402,6 +402,24 @@ func (r Repo) Diff(from, to string) (string, error) {
 	return string(out), nil
 }
 
+// HunkDiff returns the patch of path, relative to r.Dir, with no context
+// lines (-U0) and without colour or external diff drivers: from the tree of
+// revs[0] to the tree of revs[1], or to the working tree of r.Dir when
+// only revs[0] is given.
+func (r Repo) HunkDiff(path string, revs ...string) (string, error) {
+	for _, rev := range revs {
+		if err := checkArg("revision", rev); err != nil {
+			return "", err
+		}
+	}
+	args := append([]string{"diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0"}, revs...)
+	out, err := run(r.Dir, append(args, "--", path)...)
+	if err != nil {
+		return "", fmt.Errorf("gitx: diff of %s from %v: %w", path, revs, err)
+	}
+	return string(out), nil
+}
+
 // StatusClean reports whether the worktree at worktree has no changes to
 // tracked files, staged or not. Untracked files are not counted.
 func (r Repo) StatusClean(worktree string) (bool, error) {

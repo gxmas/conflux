@@ -120,10 +120,11 @@ type ItemAskedData struct {
 
 // Kinds of check the engine runs, in CheckStartedData and CheckResultData.
 const (
-	CheckBuild     = "build"      // the repo profile's build
-	CheckItem      = "check"      // one of the item's own checks
-	CheckTest      = "test"       // the profile's scoped tests, or its full suite when they can't be scoped
-	CheckMergeTest = "merge_test" // the profile's merge test, on a merge candidate
+	CheckBuild     = "build"       // the repo profile's build
+	CheckItem      = "check"       // one of the item's own checks
+	CheckTest      = "test"        // the profile's scoped tests, or its full suite when they can't be scoped
+	CheckMergeTest = "merge_test"  // the profile's merge test, on a merge candidate
+	CheckFinal     = "final_check" // the unit's final_check command, in the final check
 )
 
 // CheckStartedData is the payload of check.started: the engine runs
@@ -233,9 +234,11 @@ type UnitPausedData struct {
 	Now bool `json:"now"`
 }
 
-// FinalCheckFailedData is the payload of final_check.failed.
+// FinalCheckFailedData is the payload of final_check.failed: the repo whose
+// check failed and the path of the failure's log.
 type FinalCheckFailedData struct {
-	Output string `json:"output"`
+	Repo string `json:"repo"`
+	Log  string `json:"log"`
 }
 
 // SourceChangedData is the payload of source.changed: the unit's source no

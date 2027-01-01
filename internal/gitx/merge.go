@@ -261,6 +261,21 @@ func Amend(worktree string, paths []string) (string, error) {
 	return Repo{Dir: worktree}.RevParse("HEAD")
 }
 
+// Commit commits what is staged in worktree with message and returns the
+// new commit. Hooks run as for any `git commit`.
+func Commit(worktree, message string) (string, error) {
+	if err := checkArg("worktree path", worktree); err != nil {
+		return "", err
+	}
+	if message == "" {
+		return "", errors.New("gitx: empty commit message")
+	}
+	if _, err := run(worktree, "commit", "--quiet", "-m", message); err != nil {
+		return "", fmt.Errorf("gitx: commit in %q: %w", worktree, err)
+	}
+	return Repo{Dir: worktree}.RevParse("HEAD")
+}
+
 // Stage stages paths in worktree, additions and deletions alike
 // (`git add -A`). Staging a conflicted path marks it resolved.
 func Stage(worktree string, paths []string) error {
