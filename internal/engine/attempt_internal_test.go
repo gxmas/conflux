@@ -4,11 +4,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/gxmas/conflux/internal/agentcli"
 	"github.com/gxmas/conflux/internal/core"
 	"github.com/gxmas/conflux/internal/model"
+	"github.com/gxmas/conflux/internal/profile"
 )
 
 func TestReportsOfFinishedItems(t *testing.T) {
@@ -49,5 +51,19 @@ func TestCacheDir(t *testing.T) {
 		if got := cacheDir(in, "/wt"); got != want {
 			t.Errorf("cacheDir(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestVerifierPolicyWritesOnlyOutDir(t *testing.T) {
+	prof := &profile.Profile{Caches: []string{"~/.cache/go"}, Network: []string{"proxy.golang.org"}}
+	p := verifierPolicy("/out", prof, []string{"api.example.com"})
+	if !slices.Equal(p.WriteDirs, []string{"/out"}) {
+		t.Errorf("WriteDirs = %v, want only the output folder", p.WriteDirs)
+	}
+	if !slices.Equal(p.AllowHosts, []string{"api.example.com", "proxy.golang.org"}) {
+		t.Errorf("AllowHosts = %v", p.AllowHosts)
+	}
+	if !slices.Equal(p.DenyCommands, DenyCommands) {
+		t.Errorf("DenyCommands = %v", p.DenyCommands)
 	}
 }

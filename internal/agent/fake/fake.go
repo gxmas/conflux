@@ -4,7 +4,9 @@
 //
 // A script is chosen by key, first "<item>/<attempt>" and then
 // "<role>/<item>". The attempt number comes from the task's OutDir, whose
-// last element the engine names "attempt-<n>".
+// last element the engine names "attempt-<n>". For an OutDir inside an
+// attempt folder (the verifier's), the first key is
+// "<role>/<item>/<attempt>" instead.
 //
 // Each action does its parts in this order: Write, Commit, Agent, Sleep,
 // Exit. A non-zero Exit ends the session with that code; a script that runs
@@ -58,7 +60,7 @@ type adapter struct {
 }
 
 // New returns an adapter that runs the given scripts, keyed
-// "<item>/<attempt>" or "<role>/<item>".
+// "<item>/<attempt>", "<role>/<item>/<attempt>" or "<role>/<item>".
 func New(scripts map[string][]Action) agent.Adapter {
 	return &adapter{scripts: scripts}
 }
@@ -72,6 +74,8 @@ func Keys(t agent.Task) []string {
 	var keys []string
 	if n, ok := attempt(t.OutDir); ok {
 		keys = append(keys, t.ItemID+"/"+strconv.Itoa(n))
+	} else if n, ok := attempt(filepath.Dir(t.OutDir)); ok {
+		keys = append(keys, string(t.Role)+"/"+t.ItemID+"/"+strconv.Itoa(n))
 	}
 	return append(keys, string(t.Role)+"/"+t.ItemID)
 }

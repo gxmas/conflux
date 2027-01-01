@@ -106,7 +106,8 @@ func newRepo(t *testing.T, withProfile bool) string {
 }
 
 // newUnit writes a unit folder: repos maps a repo name to its path, items
-// maps an item ID to its repo.
+// maps an item ID to its repo. The verifier is off (verifierOff);
+// enableVerifier turns it on.
 func newUnit(t *testing.T, name string, repos map[string]string, items map[string]string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), name)
@@ -114,7 +115,7 @@ func newUnit(t *testing.T, name string, repos map[string]string, items map[strin
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	b.WriteString("---\nstatus: ready\nrepos:\n")
+	b.WriteString("---\nstatus: ready\n" + verifierOff + "repos:\n")
 	for r, p := range repos {
 		b.WriteString("  " + r + ": { path: " + p + ", base: main }\n")
 	}
@@ -129,6 +130,24 @@ func newUnit(t *testing.T, name string, repos map[string]string, items map[strin
 		}
 	}
 	return dir
+}
+
+// verifierOff is the settings block of UNIT.md that turns the verifier
+// off, so fake scripts need no verifier script.
+const verifierOff = "settings:\n  verifier: false\n"
+
+// enableVerifier turns the verifier on in the unit folder's UNIT.md.
+func enableVerifier(t *testing.T, unit string) {
+	t.Helper()
+	path := filepath.Join(unit, "UNIT.md")
+	doc, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := strings.Replace(string(doc), "  verifier: false\n", "", 1)
+	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func listTree(t *testing.T, dir string) []string {

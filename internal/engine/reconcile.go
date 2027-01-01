@@ -99,12 +99,12 @@ func scanLog(events []eventlog.Event) (logScan, error) {
 // with its log open, so its events go through record, then settles what a
 // stop left half done and schedules the run: merges cut short
 // (settleMergeLocked), worktrees of merged items still on disk, items
-// whose session was cut short (restartLocked, or on resume while the unit
-// is paused now), checks cut short and failed attempts with no next
-// attempt yet (cutShortSteps). The run gets the engine's current config. It returns an error, and
-// leaves the run out of the loop, when an item's repo has no usable
-// profile, the log can't be read or opened, or the unit already has an
-// active run.
+// whose session or verifying step was cut short (restartLocked, or on
+// resume while the unit is paused now), and failed attempts with no next
+// attempt yet (cutShortSteps). The run gets the engine's current config.
+// It returns an error, and leaves the run out of the loop, when an item's
+// repo has no usable profile, the log can't be read or opened, or the unit
+// already has an active run.
 func (l *runLoop) reconcile(id string, u *model.Unit, s *core.RunState) error {
 	cfg, err := l.config()
 	if err != nil {
@@ -164,17 +164,15 @@ func (l *runLoop) reconcile(id string, u *model.Unit, s *core.RunState) error {
 	}
 	l.removeMergedWorktreesLocked(r)
 	verifying, failed := cutShortSteps(s, sc.interrupted)
+	cutShort := append(slices.Clone(sc.interrupted), verifying...)
 	if s.PausedNow {
 		// Resume restarts them, as after a "pause now" in this process.
 		r.interrupted = map[string]bool{}
-		for _, item := range sc.interrupted {
+		for _, item := range cutShort {
 			r.interrupted[item] = true
 		}
 	} else {
-		l.restartLocked(r, sc.interrupted)
-	}
-	for _, item := range verifying {
-		l.startChecksLocked(r, item)
+		l.restartLocked(r, cutShort)
 	}
 	for _, item := range failed {
 		if err := l.retryLocked(r, item); err != nil {
@@ -186,9 +184,9 @@ func (l *runLoop) reconcile(id string, u *model.Unit, s *core.RunState) error {
 }
 
 // cutShortSteps lists, sorted, the items of s whose step a stop cut short
-// with no session left to finish it: verifying items, whose checks run
-// again, and running items not in interrupted, whose attempt failed and
-// gets its next attempt.
+// with no session left to finish it: verifying items, whose checks and
+// verifier run again, and running items not in interrupted, whose attempt
+// failed and gets its next attempt.
 func cutShortSteps(s *core.RunState, interrupted []string) (verifying, failed []string) {
 	for _, item := range slices.Sorted(maps.Keys(s.Items)) {
 		switch st := s.Items[item]; {
@@ -294,12 +292,17 @@ func (l *runLoop) removeMergedWorktreesLocked(r *activeRun) {
 // worktree with its current attempt, which core counts in Interrupted and
 // not as an attempt. An item whose session wrote its outcome before it was
 // cut short gets that outcome recorded instead, and a failed one its next
-// attempt (retryLocked). It is for items whose
-// session stopped without a result: after a restart (reconcile) or a
-// "pause now". Failures are logged. l.mu must be held.
+// attempt (retryLocked). A verifying item runs its verifying step again,
+// checks then verifier. It is for items whose session stopped without a
+// result: after a restart (reconcile) or a "pause now". Failures are
+// logged. l.mu must be held.
 func (l *runLoop) restartLocked(r *activeRun, items []string) {
 	for _, item := range items {
 		st := r.state.Items[item]
+		if st.State == core.ItemVerifying {
+			l.startChecksLocked(r, item)
+			continue
+		}
 		if st.State != core.ItemRunning {
 			continue
 		}

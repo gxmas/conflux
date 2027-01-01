@@ -10,6 +10,7 @@ package engine_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -19,6 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gxmas/conflux/internal/agent"
+	"github.com/gxmas/conflux/internal/agent/claude"
+	"github.com/gxmas/conflux/internal/agent/fake"
 	"github.com/gxmas/conflux/internal/config"
 	"github.com/gxmas/conflux/internal/core"
 	"github.com/gxmas/conflux/internal/engine"
@@ -33,7 +37,7 @@ const (
 )
 
 // realAgentRepo makes a remote-less Go module repo with a profile, and a
-// unit folder holding one item, "it", with spec.
+// unit folder holding one item, "it", with spec. The verifier is off.
 func realAgentRepo(t *testing.T, spec string) (repo, unit string) {
 	t.Helper()
 	if _, err := exec.LookPath("claude"); err != nil {
@@ -60,7 +64,7 @@ func realAgentRepo(t *testing.T, spec string) (repo, unit string) {
 	if err := os.MkdirAll(filepath.Join(unit, "items"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unitDoc := "---\nstatus: ready\nrepos:\n  app: { path: " + repo + ", base: main }\n---\nExercise Conflux with a real agent.\n"
+	unitDoc := "---\nstatus: ready\n" + verifierOff + "repos:\n  app: { path: " + repo + ", base: main }\n---\nExercise Conflux with a real agent.\n"
 	if err := os.WriteFile(filepath.Join(unit, "UNIT.md"), []byte(unitDoc), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -194,4 +198,77 @@ func pushDenied(t *testing.T, transcript string) bool {
 		}
 	}
 	return false
+}
+
+// verifierOnlyAdapter runs item sessions with a fake script and verifier
+// sessions with Claude Code, so the item's result is fixed and only the
+// verdict comes from a real agent.
+type verifierOnlyAdapter struct {
+	item, verifier agent.Adapter
+}
+
+func (a verifierOnlyAdapter) Name() string { return "verifier-only" }
+
+func (a verifierOnlyAdapter) Capabilities() agent.Capabilities { return a.verifier.Capabilities() }
+
+func (a verifierOnlyAdapter) Start(ctx context.Context, t agent.Task) (agent.Session, error) {
+	if t.Role == agent.RoleVerifier {
+		return a.verifier.Start(ctx, t)
+	}
+	return a.item.Start(ctx, t)
+}
+
+// TestRealAgentVerifierFails seeds an item that misses one acceptance
+// point (the test file) while its report claims it, and expects a real
+// verifier to fail it.
+func TestRealAgentVerifierFails(t *testing.T) {
+	isolateGit(t)
+	home := shortHome(t)
+	_, unit := realAgentRepo(t, `Add greet.go to package hello with a function Greet(name string) string
+that returns "Hello, <name>!", and greet_test.go with a table test for it.
+
+## Acceptance
+
+- greet.go defines Greet, returning "Hello, <name>!".
+- greet_test.go holds a table test for Greet.
+- go test ./... passes.
+`)
+	enableVerifier(t, unit)
+	item := []fake.Action{
+		{Write: map[string]string{
+			"greet.go":  "package hello\n\n// Greet greets name.\nfunc Greet(name string) string { return \"Hello, \" + name + \"!\" }\n",
+			"report.md": strings.Replace(itemReport, "## Built\nx", "## Built\n- greet.go and greet_test.go, with a table test", 1),
+		}, Commit: "Add Greet"},
+		{Agent: []string{"done", "--report", "report.md"}},
+	}
+	var logs bytes.Buffer
+	e := engine.New(home, &logs)
+	cfg := &config.Config{Agent: "verifier-only"}
+	cfg.Models.Verifier = os.Getenv("CONFLUX_REALAGENT_MODEL")
+	e.SetConfig(cfg)
+	e.RegisterAdapter("verifier-only", verifierOnlyAdapter{
+		item:     fake.New(map[string][]fake.Action{"item/it": item}),
+		verifier: claude.New(""),
+	})
+	stop := serve(t, e)
+	t.Cleanup(func() {
+		stop()
+		if t.Failed() {
+			t.Logf("engine log:\n%s", logs.String())
+		}
+	})
+	runID, err := callStart(t, home, unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := firstItemEnd(t, home, runID, core.EvVerifyPassed, core.EvVerifyFailed, core.EvItemFailed)
+	if end.Type != core.EvVerifyFailed {
+		t.Fatalf("item ended with %s: %s", end.Type, end.Data)
+	}
+	findings := filepath.Join(engine.AttemptDir(home, runID, "it", 1), engine.RejectionFile)
+	data, err := os.ReadFile(findings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("findings:\n%s", data)
 }

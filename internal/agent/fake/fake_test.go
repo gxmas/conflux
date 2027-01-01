@@ -218,6 +218,10 @@ func TestScriptKeys(t *testing.T) {
 	if _, err := a.Start(context.Background(), task); err == nil || !strings.Contains(err.Error(), "a/2 or verifier/a") {
 		t.Errorf("missing script: err = %v", err)
 	}
+	task.OutDir = filepath.Join(task.OutDir, "verifier")
+	if got := Keys(task); strings.Join(got, " ") != "verifier/a/2 verifier/a" {
+		t.Errorf("Keys for an output folder inside an attempt folder = %v", got)
+	}
 }
 
 func TestExitEndsScript(t *testing.T) {

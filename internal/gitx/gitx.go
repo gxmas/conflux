@@ -386,6 +386,22 @@ func (r Repo) ChangedFiles(from, to string) ([]string, error) {
 	return files, nil
 }
 
+// Diff returns the patch from the tree of from to the tree of to, without
+// colour or external diff drivers.
+func (r Repo) Diff(from, to string) (string, error) {
+	if err := checkArg("from", from); err != nil {
+		return "", err
+	}
+	if err := checkArg("to", to); err != nil {
+		return "", err
+	}
+	out, err := run(r.Dir, "diff", "--no-color", "--no-ext-diff", from, to, "--")
+	if err != nil {
+		return "", fmt.Errorf("gitx: diff %s..%s: %w", from, to, err)
+	}
+	return string(out), nil
+}
+
 // StatusClean reports whether the worktree at worktree has no changes to
 // tracked files, staged or not. Untracked files are not counted.
 func (r Repo) StatusClean(worktree string) (bool, error) {

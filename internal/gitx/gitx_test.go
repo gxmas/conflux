@@ -462,3 +462,24 @@ func TestRunSetsTerminalPrompt(t *testing.T) {
 		t.Fatalf("GIT_TERMINAL_PROMPT = %q, want 0", out)
 	}
 }
+
+func TestDiff(t *testing.T) {
+	r, base := newRepo(t)
+	write(t, filepath.Join(r.Dir, "a.txt"), "a2\n")
+	git(t, r.Dir, "commit", "-q", "-am", "change")
+	head := git(t, r.Dir, "rev-parse", "HEAD")
+
+	got, err := r.Diff(base, head)
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if !strings.Contains(got, "+++ b/a.txt") || !strings.Contains(got, "+a2") {
+		t.Fatalf("Diff = %q, want the change to a.txt", got)
+	}
+	if got, err := r.Diff(head, head); err != nil || got != "" {
+		t.Fatalf("Diff(same) = %q, %v", got, err)
+	}
+	if _, err := r.Diff(base, "no-such-ref"); err == nil {
+		t.Fatal("Diff with bad ref: want error")
+	}
+}
