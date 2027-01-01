@@ -92,7 +92,11 @@ func printStatus(w io.Writer, st *engine.Status) {
 		}
 		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 		for _, it := range r.Items {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\tattempt %d\t%s\n", it.ID, it.Repo, it.State, it.Attempt, it.Worktree)
+			id := it.ID
+			if it.Proposed {
+				id += " (proposed)"
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\tattempt %d\t%s\n", id, it.Repo, it.State, it.Attempt, it.Worktree)
 		}
 		tw.Flush()
 		if len(r.SourceChanged) > 0 {

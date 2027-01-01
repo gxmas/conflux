@@ -61,13 +61,13 @@ type budgetsFront struct {
 }
 
 type itemFront struct {
-	Repo       string   `yaml:"repo"`
-	Title      string   `yaml:"title"`
-	DependsOn  []string `yaml:"depends_on"`
-	Touches    []string `yaml:"touches"`
-	Checks     []string `yaml:"checks"`
-	SerialWith []string `yaml:"serial_with"`
-	Done       bool     `yaml:"done"`
+	Repo       string   `yaml:"repo,omitempty"`
+	Title      string   `yaml:"title,omitempty"`
+	DependsOn  []string `yaml:"depends_on,omitempty"`
+	Touches    []string `yaml:"touches,omitempty"`
+	Checks     []string `yaml:"checks,omitempty"`
+	SerialWith []string `yaml:"serial_with,omitempty"`
+	Done       bool     `yaml:"done,omitempty"`
 }
 
 // ParseUnit reads the unit folder dir. It only reads: it never writes to
@@ -138,7 +138,7 @@ func ParseUnit(dir string) (*model.Unit, error) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
-		it, err := parseItem(filepath.Join(itemsDir, e.Name()))
+		it, err := ParseItem(filepath.Join(itemsDir, e.Name()))
 		if err != nil {
 			return nil, err
 		}
@@ -147,7 +147,9 @@ func ParseUnit(dir string) (*model.Unit, error) {
 	return u, nil
 }
 
-func parseItem(path string) (*model.Item, error) {
+// ParseItem reads the item file at path. The item's ID is the file name
+// without ".md". It checks the file format only, like ParseUnit.
+func ParseItem(path string) (*model.Item, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -170,6 +172,25 @@ func parseItem(path string) (*model.Item, error) {
 		SerialWith: f.SerialWith,
 		Done:       f.Done,
 	}, nil
+}
+
+// FormatItem renders it as an item file that ParseItem reads back: its
+// front matter fields that are set, then its spec. The ID is not written:
+// it is the file's name.
+func FormatItem(it *model.Item) ([]byte, error) {
+	front, err := yaml.Marshal(itemFront{
+		Repo:       it.Repo,
+		Title:      it.Title,
+		DependsOn:  it.DependsOn,
+		Touches:    it.Touches,
+		Checks:     it.Checks,
+		SerialWith: it.SerialWith,
+		Done:       it.Done,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("item %s: %w", it.ID, err)
+	}
+	return []byte("---\n" + string(front) + "---\n" + it.Spec + "\n"), nil
 }
 
 // parseFile splits data into YAML front matter, decoded strictly into out,

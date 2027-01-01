@@ -126,6 +126,11 @@ func readSnapshot(path string) (*snapshotFile, error) {
 			return nil, fmt.Errorf("snapshot %s: question %q is empty", path, id)
 		}
 	}
+	for id, p := range s.Proposals {
+		if p == nil {
+			return nil, fmt.Errorf("snapshot %s: proposal %q is empty", path, id)
+		}
+	}
 	// Maps NewRun always creates; an older or hand-edited file may lack them.
 	if s.Queue == nil {
 		s.Queue = map[string][]string{}
@@ -138,6 +143,9 @@ func readSnapshot(path string) (*snapshotFile, error) {
 	}
 	if s.Waived == nil {
 		s.Waived = map[string]bool{}
+	}
+	if s.Proposals == nil {
+		s.Proposals = map[string]*Proposal{}
 	}
 	s.Unit = nil
 	return &f, nil

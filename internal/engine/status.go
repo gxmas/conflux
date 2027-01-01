@@ -34,13 +34,15 @@ type RunStatus struct {
 	Error         string   `json:"error,omitempty"`
 }
 
-// ItemStatus is one item of a run.
+// ItemStatus is one item of a run. Proposed is true for an item added
+// during the run from an accepted proposal.
 type ItemStatus struct {
 	ID       string `json:"id"`
 	Repo     string `json:"repo"`
 	State    string `json:"state"`
 	Attempt  int    `json:"attempt"`
 	Worktree string `json:"worktree"`
+	Proposed bool   `json:"proposed,omitempty"`
 }
 
 // QuestionStatus is one question of a run, answered or not.
@@ -145,6 +147,7 @@ func RunStatusOf(runDir string) RunStatus {
 			State:    string(it.State),
 			Attempt:  it.Attempt,
 			Worktree: it.Worktree,
+			Proposed: u.Items[id].Proposed,
 		})
 	}
 

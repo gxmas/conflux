@@ -31,6 +31,7 @@ var commands []command
 func init() {
 	commands = []command{
 		{"answer", "answer a question (answer <run> <question-id> <answer>)", runAnswer},
+		{"export-proposed", "copy accepted proposals into a unit folder (export-proposed <run> [--to <dir>])", runExportProposed},
 		{"profile", "draft a repo profile (profile init <repo-dir>)", runProfile},
 		{"serve", "run the engine in the foreground", runServe},
 		{"start", "start a run of a unit (start <unit-folder>)", runStart},
@@ -61,7 +62,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "commands:")
 	for _, c := range commands {
-		fmt.Fprintf(w, "  %-9s %s\n", c.name, c.summary)
+		fmt.Fprintf(w, "  %-15s %s\n", c.name, c.summary)
 	}
 }
 

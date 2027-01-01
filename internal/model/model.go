@@ -45,6 +45,9 @@ type Item struct {
 	Checks     []string
 	SerialWith []string
 	Done       bool // done outside the unit
+	// Proposed marks an item added during a run from an accepted proposal.
+	// A run's state gives it a status only when item.added is applied.
+	Proposed bool
 }
 
 // Unit is a graph of items across one or more repos.
