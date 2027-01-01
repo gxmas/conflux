@@ -305,3 +305,60 @@ func TestIsOwned(t *testing.T) {
 		}
 	}
 }
+
+func TestTestPaths(t *testing.T) {
+	p, err := Load(newRepo(t, "version: 1\ntest:\n  full: \"true\"\n"), "main", "demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(p.TestPaths, DefaultTestPaths) {
+		t.Errorf("default test_paths %v, want %v", p.TestPaths, DefaultTestPaths)
+	}
+	for _, c := range []struct {
+		changed []string
+		want    bool
+	}{
+		{[]string{"test/Main.hs", "tests/a.txt", "pkg/x_test.go", "src/FooSpec.hs"}, true},
+		{[]string{"tests/a.txt", "src/x.go"}, false},
+		{nil, true},
+	} {
+		if got := p.OnlyTests(c.changed); got != c.want {
+			t.Errorf("OnlyTests(%v) = %v, want %v", c.changed, got, c.want)
+		}
+	}
+
+	p, err = Load(newRepo(t, "version: 1\ntest:\n  full: \"true\"\ntest_paths: [\"spec/**\"]\n"), "main", "demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.OnlyTests([]string{"spec/a.rb"}) || p.OnlyTests([]string{"tests/a.txt"}) {
+		t.Errorf("test_paths %v not used", p.TestPaths)
+	}
+}
+
+func TestFailedTests(t *testing.T) {
+	output := []byte("--- FAIL: TestA\nok\n--- FAIL: TestB\n--- FAIL: TestA\n")
+	for _, c := range []struct {
+		regex string
+		want  []string
+	}{
+		{`--- FAIL: (\w+)`, []string{"TestA", "TestB"}},
+		{`Test\w+`, []string{"TestA", "TestB"}},
+		{`FAILED (\w+)`, nil},
+		{"", nil},
+		{"(", nil},
+	} {
+		p := &Profile{FailedTestsRegex: c.regex}
+		if got := p.FailedTests(output); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("FailedTests with %q = %v, want %v", c.regex, got, c.want)
+		}
+	}
+}
+
+func TestLoadRejectsBadRerunFields(t *testing.T) {
+	repo := newRepo(t, "version: 1\ntest:\n  full: \"true\"\ntest_paths: [\"a[\"]\nfailed_tests_regex: \"(\"\n")
+	_, err := Load(repo, "main", "demo", "")
+	if err == nil || !strings.Contains(err.Error(), "test_paths") || !strings.Contains(err.Error(), "failed_tests_regex") {
+		t.Errorf("err = %v, want test_paths and failed_tests_regex errors", err)
+	}
+}

@@ -105,10 +105,12 @@ type ItemFinishedData struct {
 }
 
 // ItemFailedData is the payload of item.failed. Output is a path to the saved
-// output, not the output itself.
+// output, not the output itself. Check is the kind of the failing check
+// (CheckBuild...), empty when no check failed.
 type ItemFailedData struct {
 	Reason string `json:"reason"`
 	Output string `json:"output,omitempty"`
+	Check  string `json:"check,omitempty"`
 }
 
 // ItemAskedData is the payload of item.asked: the item's agent asked a question.
@@ -129,7 +131,20 @@ const (
 type CheckStartedData struct {
 	Kind    string `json:"kind"`
 	Command string `json:"command"`
+	// Rerun, on a merge test whose candidate holds an item back after a
+	// failed merge test, says which tests it runs: RerunFailedScoped or
+	// RerunFull. Empty otherwise.
+	Rerun string `json:"rerun,omitempty"`
 }
+
+// Values of CheckStartedData.Rerun.
+const (
+	// RerunFailedScoped: the tests that failed the item's last merge test,
+	// plus the scoped tests of its test-only fix.
+	RerunFailedScoped = "failed+scoped"
+	// RerunFull: the profile's merge test.
+	RerunFull = "full"
+)
 
 // CheckResultData is the payload of check.passed and check.failed. Log is
 // the path of the file holding the check's full output.

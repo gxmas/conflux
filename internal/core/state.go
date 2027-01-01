@@ -81,6 +81,16 @@ type ItemStatus struct {
 	// cost limit is reached: a cost question about the item was answered
 	// AnswerRetry. 0 when none.
 	OverCostAttempt int
+	// FailedMergeTest is the item's merge test failure when its latest
+	// item.failed came from the merge test of a candidate; zero otherwise.
+	FailedMergeTest FailedMergeTest
+}
+
+// FailedMergeTest is a merge test that failed on a candidate holding an
+// item at Commit, its finished commit then, with the test's output at Log.
+type FailedMergeTest struct {
+	Commit string
+	Log    string
 }
 
 // Question is a question for the human.
