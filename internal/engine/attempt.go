@@ -41,8 +41,8 @@ func (r *activeRun) writePrompts(home string, si core.StartItem, out string) (pr
 		Reports:         r.reports(home),
 		Profile:         r.profiles[r.unit.Items[si.Item].Repo],
 		Attempt:         si.Attempt,
-		MaxAttempts:     maxAttempts(r.unit),
-		TimeLimit:       r.unit.Settings.Budgets.AttemptTime,
+		MaxAttempts:     r.state.AttemptLimit(si.Item),
+		TimeLimit:       r.state.TimeLimit(si.Item),
 		PreviousFailure: readRejection(previous),
 		PreviousReport:  string(previousReport),
 	})

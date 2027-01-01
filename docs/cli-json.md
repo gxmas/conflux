@@ -25,11 +25,14 @@ its example.
 
 ## start
 
-`conflux start --json <unit-folder>` prints the ID of the new run.
+`conflux start --json <unit-folder>` prints the ID of the new run and
+`warnings` about its settings (the run starts anyway), such as a cost limit
+the agent adapter can't enforce because it reports no cost.
 
 ```json start
 {
-  "run_id": "demo-20261231-1a2b"
+  "run_id": "demo-20261231-1a2b",
+  "warnings": []
 }
 ```
 

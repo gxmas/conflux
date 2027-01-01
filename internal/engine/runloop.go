@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/gxmas/conflux/internal/agent"
 	"github.com/gxmas/conflux/internal/agent/claude"
@@ -269,12 +270,20 @@ func (l *runLoop) scheduleLocked() {
 }
 
 // startItemLocked prepares the item's worktree and attempt folder, starts
-// the agent session and records item.started with the session's resume
-// token. An item that can't be prepared is held (not started again in this
-// process) and nothing is recorded; an agent that can't start, or can't get
-// the answer it resumes with, is recorded as item.started then item.failed.
-// l.mu must be held.
+// the agent session with its time limit and records item.started with the
+// session's resume token. When the unit's cost limit is reached, the item
+// waits on a cost budget question instead. An item that can't be prepared
+// is held (not started again in this process) and nothing is recorded; an
+// agent that can't start, or can't get the answer it resumes with, is
+// recorded as item.started then item.failed. l.mu must be held.
 func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
+	if costExceeded(r.state, si.Item, si.Attempt) {
+		return l.budgetExceededLocked(r, si.Item, si.Attempt, core.BudgetExceededData{
+			Kind:  core.BudgetCost,
+			Limit: r.state.CostLimit(),
+			Used:  r.state.CostUSD,
+		})
+	}
 	p, err := l.prepareLocked(r, si)
 	if err != nil {
 		r.held[si.Item] = true
@@ -310,6 +319,7 @@ func (l *runLoop) startItemLocked(r *activeRun, si core.StartItem) error {
 	}
 	r.questions.keepResumeToken(si.Item, started.ResumeToken)
 	r.addSession(si.Item, s)
+	l.watchTimeLocked(r, si.Item, r.state.TimeLimit(si.Item))
 	l.sessions++
 	l.wg.Add(1)
 	go l.wait(r, si.Item, si.Attempt, p.out, p.worktree, s)
@@ -363,8 +373,8 @@ func (l *runLoop) prepareLocked(r *activeRun, si core.StartItem) (prepared, erro
 }
 
 // startSessionLocked starts the item agent of attempt p with the adapter
-// the run's config names, the model for the item role, the item policy and
-// the minimal environment. When the start resumes an answered question,
+// the run's config names, the model for the item role, the item policy,
+// the minimal environment and the unit's remaining cost budget. When the start resumes an answered question,
 // the answer goes to the session (resumeTaskLocked); failing to pass it is
 // an error. l.mu must be held.
 func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared) (agent.Session, error) {
@@ -386,7 +396,8 @@ func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared
 		Model:          r.cfg.Models.Item,
 		Env:            append(agentEnv(l.e.home, bin, p.out, p.worktree, p.base), slotEnv(r.id, si.Item)...),
 		Policy:         itemPolicy(p, r.profiles[r.unit.Items[si.Item].Repo], a.Capabilities().Hosts),
-		TimeLimit:      r.unit.Settings.Budgets.AttemptTime,
+		TimeLimit:      r.state.TimeLimit(si.Item) + stopGrace,
+		CostLimitUSD:   costLeft(r.state),
 	}
 	if err := l.resumeTaskLocked(r, si.Item, &task); err != nil {
 		return nil, fmt.Errorf("cannot pass the answer to the agent: %w", err)
@@ -397,10 +408,12 @@ func (l *runLoop) startSessionLocked(r *activeRun, si core.StartItem, p prepared
 	return a.Start(l.ctx, task)
 }
 
-// wait drains and waits for a session, then records its result, retries
-// a failed attempt and schedules again. Nothing is recorded once the
-// engine is stopping or the run left the loop; a session stopped by
-// "pause now" leaves its item running, to restart.
+// wait drains and waits for a session, then records its cost and result,
+// retries a failed attempt and schedules again. Nothing is recorded once
+// the engine is stopping or the run left the loop; a session stopped by
+// "pause now" leaves its item running, to restart; a session that ran out
+// of time without writing an outcome puts its item on a time budget
+// question.
 func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s agent.Session) {
 	defer l.wg.Done()
 	for range s.Events() {
@@ -411,22 +424,34 @@ func (l *runLoop) wait(r *activeRun, item string, attempt int, out, wt string, s
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sessions--
-	stopped := r.endSession(item)
-	switch {
-	case !l.liveLocked(r):
-	case stopped:
-		l.interruptedLocked(r, item)
-	default:
-		err := l.finishLocked(r, item, out, wt, exit, werr)
-		if err == nil {
-			// Only a failed attempt leaves the item running.
-			err = l.retryLocked(r, item)
-		}
-		if err != nil {
+	ls := r.endSession(item)
+	if l.liveLocked(r) {
+		if err := l.sessionEndedLocked(r, item, attempt, out, wt, ls, exit, werr); err != nil {
 			l.e.log.Printf("run %s: item %s attempt %d: %v", r.id, item, attempt, err)
 		}
 	}
 	l.scheduleLocked()
+}
+
+// sessionEndedLocked records the cost and result of ls, item's session of
+// attempt, which ended with exit and werr. l.mu must be held and the run
+// live.
+func (l *runLoop) sessionEndedLocked(r *activeRun, item string, attempt int, out, wt string, ls liveSession, exit agent.Exit, werr error) error {
+	if err := r.spend(item, exit.CostUSD); err != nil {
+		return err
+	}
+	if ls.stopped {
+		l.interruptedLocked(r, item)
+		return nil
+	}
+	if ls.timedOut && existing(filepath.Join(out, agentcli.OutcomeFile)) == "" {
+		return l.timeExceededLocked(r, item, attempt, time.Since(ls.started))
+	}
+	if err := l.finishLocked(r, item, out, wt, exit, werr); err != nil {
+		return err
+	}
+	// Only a failed attempt leaves the item running.
+	return l.retryLocked(r, item)
 }
 
 // finishLocked reads the attempt's outcome.json: "done" gives item.finished

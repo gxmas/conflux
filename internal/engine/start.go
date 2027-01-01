@@ -34,9 +34,11 @@ type StartArgs struct {
 	Folder string `json:"folder"`
 }
 
-// StartData is the reply to "start".
+// StartData is the reply to "start". Warnings are about the run's
+// settings; the run starts anyway.
 type StartData struct {
-	RunID string `json:"run_id"`
+	RunID    string   `json:"run_id"`
+	Warnings []string `json:"warnings"`
 }
 
 // Names used under the Conflux home and in a run's directory.
@@ -103,32 +105,30 @@ func (e *Engine) handleStart(ctx context.Context, raw json.RawMessage) (any, err
 	if args.Folder == "" {
 		return nil, errors.New("no unit folder given")
 	}
-	id, err := e.Start(ctx, args.Folder)
-	if err != nil {
-		return nil, err
-	}
-	return StartData{RunID: id}, nil
+	return e.Start(ctx, args.Folder)
 }
 
-// Start starts a run of the unit folder dir and returns its run ID. It
-// refuses, with one message listing every problem, a unit whose graph has
-// problems, that is a draft, or whose repos lack a profile. Then it creates
-// the unit branches that don't exist yet and each repo's integrator
-// worktree, writes unit.json and run.started, and schedules the ready
-// items. Nothing is written inside the unit folder.
-func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
+// Start starts a run of the unit folder dir and returns its run ID, with
+// a warning when the unit sets a cost limit the adapter can't enforce (it
+// reports no cost). It refuses, with one message listing every problem, a
+// unit whose graph has problems, that is a draft, or whose repos lack a
+// profile. Then it creates the unit branches that don't exist yet and each
+// repo's integrator worktree, writes unit.json and run.started, and
+// schedules the ready items. Nothing is written inside the unit folder.
+func (e *Engine) Start(ctx context.Context, dir string) (StartData, error) {
 	l := e.loop
 	cfg, err := l.config()
 	if err != nil {
-		return "", err
+		return StartData{}, err
 	}
-	if _, err := l.adapter(cfg); err != nil {
-		return "", err
+	a, err := l.adapter(cfg)
+	if err != nil {
+		return StartData{}, err
 	}
 
 	u, problems, err := folder.New(cfg).Load(ctx, dir)
 	if err != nil {
-		return "", err
+		return StartData{}, err
 	}
 	if u.Status == "draft" {
 		problems = append(problems, graph.Problem{Field: "status", Message: `the unit is a draft; set status: ready in UNIT.md to start it`})
@@ -141,15 +141,15 @@ func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 		for i, p := range problems {
 			lines[i] = "  - " + p.String()
 		}
-		return "", fmt.Errorf("unit %s can't start:\n%s", u.Key, strings.Join(lines, "\n"))
+		return StartData{}, fmt.Errorf("unit %s can't start:\n%s", u.Key, strings.Join(lines, "\n"))
 	}
 	if id := l.activeRunOf(u.Key); id != "" {
-		return "", fmt.Errorf("unit %s already has an active run: %s", u.Key, id)
+		return StartData{}, fmt.Errorf("unit %s already has an active run: %s", u.Key, id)
 	}
 
 	runID, err := newRunID(e.home, u.Name)
 	if err != nil {
-		return "", err
+		return StartData{}, err
 	}
 
 	// Unit branches: created from the base branch, or kept when they
@@ -160,33 +160,33 @@ func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 		g := gitx.Repo{Dir: r.Path}
 		ok, err := g.BranchExists(u.UnitBranch)
 		if err != nil {
-			return "", fmt.Errorf("repo %s: %w", name, err)
+			return StartData{}, fmt.Errorf("repo %s: %w", name, err)
 		}
 		if !ok {
 			if err := g.CreateBranch(u.UnitBranch, r.Base); err != nil {
-				return "", fmt.Errorf("repo %s: %w", name, err)
+				return StartData{}, fmt.Errorf("repo %s: %w", name, err)
 			}
 		}
 		tip, err := g.RevParse("refs/heads/" + u.UnitBranch)
 		if err != nil {
-			return "", fmt.Errorf("repo %s: %w", name, err)
+			return StartData{}, fmt.Errorf("repo %s: %w", name, err)
 		}
 		baseCommits[name] = tip
 	}
 	if err := addIntegrators(e.home, cfg, runID, u, baseCommits); err != nil {
-		return "", err
+		return StartData{}, err
 	}
 
 	runDir := RunDir(e.home, runID)
 	if err := WriteUnit(runDir, u); err != nil {
-		return "", err
+		return StartData{}, err
 	}
 	if err := l.makeBin(runDir); err != nil {
-		return "", err
+		return StartData{}, err
 	}
 	log, err := eventlog.Open(filepath.Join(runDir, core.EventsFile))
 	if err != nil {
-		return "", err
+		return StartData{}, err
 	}
 	r := &activeRun{
 		id:       runID,
@@ -213,15 +213,30 @@ func (e *Engine) Start(ctx context.Context, dir string) (string, error) {
 		BaseCommits:   baseCommits,
 	}); err != nil {
 		log.Close()
-		return "", err
+		return StartData{}, err
 	}
 	if err := l.add(r); err != nil {
 		log.Close()
-		return "", err
+		return StartData{}, err
 	}
 	e.watchUnit(runID, u.Key)
 	e.log.Printf("run %s started for %s", runID, u.Key)
-	return runID, nil
+	warnings := startWarnings(u, a.Capabilities())
+	for _, w := range warnings {
+		e.log.Printf("run %s: warning: %s", runID, w)
+	}
+	return StartData{RunID: runID, Warnings: warnings}, nil
+}
+
+// startWarnings returns the warnings about starting a run of u with an
+// adapter that has caps: a cost limit it can't enforce because it reports
+// no cost. The list is empty, not nil, when there are none.
+func startWarnings(u *model.Unit, caps agent.Capabilities) []string {
+	warnings := []string{}
+	if limit := u.Settings.Budgets.CostUSD; limit > 0 && !caps.CostReport {
+		warnings = append(warnings, fmt.Sprintf("the unit's cost limit ($%.2f) is not enforced: the agent adapter reports no cost", limit))
+	}
+	return warnings
 }
 
 // loadProfiles loads the profile of every repo of u that resolved to a

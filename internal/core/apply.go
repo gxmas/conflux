@@ -334,6 +334,24 @@ func apply(s *RunState, e eventlog.Event) error {
 		}
 		return s.add(d)
 
+	case EvCostSpent:
+		var d CostSpentData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		if d.CostUSD < 0 {
+			return fmt.Errorf("negative cost %v", d.CostUSD)
+		}
+		s.CostUSD += d.CostUSD
+		return nil
+
+	case EvBudgetExceeded:
+		var d BudgetExceededData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		return s.checkBudgetExceeded(e.Item, d)
+
 	case EvUnitComplete:
 		if err := s.needFinished(); err != nil {
 			return err
@@ -357,9 +375,13 @@ func (s *RunState) ask(d QuestionAskedData) error {
 	if _, ok := s.Questions[d.ID]; ok {
 		return fmt.Errorf("question %q already asked", d.ID)
 	}
+	if d.Budget != "" && d.Item == "" {
+		return fmt.Errorf("question %q about budget %q names no item", d.ID, d.Budget)
+	}
 	q := &Question{
 		ID: d.ID, Item: d.Item, Text: d.Text, Options: slices.Clone(d.Options),
 		Recommendation: d.Recommendation, Tried: d.Tried, Proposal: d.Proposal,
+		Budget: d.Budget,
 	}
 	if d.Proposal != "" {
 		p, ok := s.Proposals[d.Proposal]
@@ -409,8 +431,8 @@ func (s *RunState) ask(d QuestionAskedData) error {
 // CheckAnswer returns the error Apply would give for question.answered
 // with d, or nil when Apply would accept it: the question must exist and be
 // open, a question about the dependents of a dropped item takes only
-// AnswerDrop or AnswerRunWithout, and a question about a proposal takes
-// only one of its options.
+// AnswerDrop or AnswerRunWithout, and a question about a proposal or a
+// budget takes only one of its options.
 func (s *RunState) CheckAnswer(d QuestionAnsweredData) error {
 	q, ok := s.Questions[d.ID]
 	if !ok {
@@ -422,7 +444,7 @@ func (s *RunState) CheckAnswer(d QuestionAnsweredData) error {
 	if q.Dependents && d.Answer != AnswerDrop && d.Answer != AnswerRunWithout {
 		return fmt.Errorf("question %q: answer must be %q or %q", d.ID, AnswerDrop, AnswerRunWithout)
 	}
-	if q.Proposal != "" && !slices.Contains(q.Options, d.Answer) {
+	if (q.Proposal != "" || q.Budget != "") && !slices.Contains(q.Options, d.Answer) {
 		return fmt.Errorf("question %q: answer must be one of %q", d.ID, q.Options)
 	}
 	return nil
@@ -447,10 +469,15 @@ func (s *RunState) answer(d QuestionAnsweredData) error {
 	} else if q.Item != "" {
 		st := s.Items[q.Item]
 		if st.State == ItemWaiting && st.QuestionID == d.ID {
-			switch d.Answer {
-			case AnswerDrop:
+			switch {
+			case d.Answer == AnswerDrop:
 				s.drop(q.Item)
-			case AnswerRetry:
+			case d.Answer == AnswerRetry || q.Budget != "":
+				// A budget question's answers other than drop are retry
+				// and raise_limit (CheckAnswer).
+				if q.Budget != "" {
+					s.grantBudget(st, q.Budget, d.Answer)
+				}
 				st.State = ItemReady
 				st.Resume = false
 			default:

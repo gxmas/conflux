@@ -224,15 +224,15 @@ func TestChecksOutOfAttempts(t *testing.T) {
 			starts++
 		}
 	}
-	if starts != engine.DefaultAttempts {
-		t.Errorf("%d attempts, want %d:\n%v", starts, engine.DefaultAttempts, eventTypes(events))
+	if starts != core.DefaultAttempts {
+		t.Errorf("%d attempts, want %d:\n%v", starts, core.DefaultAttempts, eventTypes(events))
 	}
 	last := events[len(events)-1]
 	var q core.QuestionAskedData
 	if err := json.Unmarshal(last.Data, &q); err != nil {
 		t.Fatal(err)
 	}
-	if last.Type != core.EvQuestionAsked || q.Item != "a" || !reflect.DeepEqual(q.Options, []string{core.AnswerRetry, core.AnswerDrop}) {
+	if last.Type != core.EvQuestionAsked || q.Item != "a" || !reflect.DeepEqual(q.Options, []string{core.AnswerRetry, core.AnswerDrop, core.AnswerRaiseLimit}) {
 		t.Errorf("last event %s %+v", last.Type, q)
 	}
 }

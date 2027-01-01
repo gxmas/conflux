@@ -10,8 +10,9 @@ import (
 )
 
 // runStart handles `conflux start [--json] <unit-folder>`: the engine
-// checks the unit and starts a run; the run ID is printed, or with --json
-// the engine's reply ({"run_id": ...}). A refused unit prints the engine's
+// checks the unit and starts a run; the run ID is printed, with each of
+// the engine's warnings on stderr, or with --json the engine's reply
+// ({"run_id": ..., "warnings": [...]}). A refused unit prints the engine's
 // message listing every problem and exits 1.
 func runStart(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet(stderr, "usage: conflux start [--json] <unit-folder>")
@@ -41,5 +42,8 @@ func runStart(args []string, stdout, stderr io.Writer) int {
 		return printJSON(stdout, stderr, out)
 	}
 	fmt.Fprintf(stdout, "started run %s\n", out.RunID)
+	for _, w := range out.Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
 	return 0
 }
