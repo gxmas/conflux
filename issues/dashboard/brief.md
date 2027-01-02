@@ -103,5 +103,5 @@ d11 Conversation about a question      (d06, d09)
 
 ## Open points
 
-- Which model the assistant (d09 to d11) uses, and where its cost limit is
-  set.
+None for phase 1. [next-phases.md](next-phases.md) holds what is settled
+and what is open for phases 2 and 3.

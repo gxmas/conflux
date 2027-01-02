@@ -24,5 +24,5 @@ its page.
 
 ## Notes
 
-`pause --now` (stop running agents) isn't in the design. Decide whether it
-needs a button.
+`pause --now` (stop running agents) gets no button and stays in the
+terminal (settled 2027-01-01).

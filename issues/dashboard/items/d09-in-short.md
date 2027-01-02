@@ -34,4 +34,6 @@ Tested on the mock. This wording was approved as the model:
 ## Notes
 
 The assistant is a new kind of agent call: it reads, it never edits, and
-it has no worktree. Open point: which model, and where the limit is set.
+it has no worktree. Settled 2027-01-01: a small, cheap model
+by default, changeable in the settings; its limit is set in the unit's
+budgets, separate from the run's. See [next-phases.md](../next-phases.md).

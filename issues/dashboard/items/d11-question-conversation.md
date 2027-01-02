@@ -37,5 +37,6 @@ accepts the answer itself.
 
 ## Notes
 
-Open point: whether a reply may quote the asking agent's transcript, and
-how much of it the assistant reads.
+Settled 2027-01-01: the assistant may read the relevant part of the asking
+agent's transcript, and explains it in its own words. Open point: how much
+of it to read.
