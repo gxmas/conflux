@@ -1,0 +1,13 @@
+# Conflux repo profile for building Conflux with Conflux.
+# Conflux reads it from the unit's base branch, not from the working tree.
+version: 1
+build: "go build ./... && go vet ./..."
+test:
+  full: "go test ./..."
+merge_test: full
+caches: ["~/go/pkg/mod", "~/.cache/go-build"]
+network: ["proxy.golang.org", "sum.golang.org"]
+conventions: >-
+  Standard Go style, gofmt-formatted. Add no module to go.mod. Comments and
+  docs use plain words. Every --json output has a checked example in
+  docs/cli-json.md.
