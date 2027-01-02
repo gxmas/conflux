@@ -1,0 +1,42 @@
+import {spawn} from "node:child_process";import fs from "node:fs";import os from "node:os";
+const dir=import.meta.dirname,prof=fs.mkdtempSync(os.tmpdir()+"/shots-"),b=spawn("brave",["--headless=new","--disable-gpu","--no-first-run","--remote-debugging-port=9381","--user-data-dir="+prof,"about:blank"],{stdio:"ignore",detached:true});
+const quit=c=>{try{process.kill(-b.pid,"SIGTERM")}catch{}setTimeout(()=>{fs.rmSync(prof,{recursive:true,force:true,maxRetries:5});process.exit(c)},500)};setTimeout(()=>{console.log("TIMEOUT");quit(1)},55000);
+const sl=ms=>new Promise(r=>setTimeout(r,ms));let tabs;for(let i=0;i<60;i++){try{tabs=await(await fetch("http://127.0.0.1:9381/json")).json();if(tabs.some(t=>t.type=="page"))break}catch{}await sl(250)}
+const ws=new WebSocket(tabs.find(t=>t.type=="page").webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+let n=0,errs=0;const w={};ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id)w[d.id](d.result||d.error);else if(d.method=="Runtime.exceptionThrown"){errs++;console.log("JS ERROR",d.params.exceptionDetails.exception?.description)}};
+const c=(method,params={})=>new Promise(r=>{w[++n]=r;ws.send(JSON.stringify({id:n,method,params}))});
+await c("Runtime.enable");await c("Page.enable");
+const ev=async e=>{const r=await c("Runtime.evaluate",{expression:e,awaitPromise:true});return r.exceptionDetails?"ERR "+r.exceptionDetails.exception?.description:r.result.value};
+const nav=async h=>{await c("Page.navigate",{url:"about:blank"});await c("Page.navigate",{url:`file://${dir}/index.html#${h}`});await sl(280)};
+const pages=await (async()=>{await nav("view=now");return JSON.parse(await ev(`JSON.stringify(Object.entries(SCENES).flatMap(([k,s])=>["view="+k,...[...new Set(s.runs.map(r=>r.id))].map(r=>"view="+k+"&run="+r),...(s.qs||[]).map(q=>"view="+k+"&ask="+q.id)]))`))})();
+let bad=0;
+for(const width of[1280,3840]){await c("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+ for(const h of pages){await nav(h+"&toast=0");const o=await ev(`(()=>{const over=document.documentElement.scrollWidth-innerWidth;
+   const clipped=[...document.querySelectorAll(".work .count,.work .cost,.cond,.choice,.row b,.need .name,.need .when,.ghost")].filter(e=>e.scrollWidth>e.clientWidth+1).length;
+   return JSON.stringify({over,clipped,h1:document.querySelector("h1")?.textContent})})()`);const j=JSON.parse(o);if(j.over>0||j.clipped){bad++;console.log("PROBLEM",width,h,o)}}
+ console.log(width,"checked",pages.length,"pages")}
+await c("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+const T=async(l,e)=>console.log(l+":",await ev(e));
+await nav("view=ask");await T("home","document.querySelector('h1').textContent+' | title: '+document.title+' | toast: '+!!document.getElementById('toast')+' | need row: '+document.querySelector('.need').innerText.replace(/\\n/g,' / ')");
+await ev(`document.querySelector("a.need").click()`);await sl(200);await T("question page","location.hash+' | '+document.querySelector('h1').textContent+' | choices: '+[...document.querySelectorAll('.choice')].map(b=>b.firstChild.textContent).join(', ')");
+await T("in short","document.querySelector('.brief p').textContent.slice(0,70)+' | details open: '+document.querySelector('.more').open");
+await ev(`document.querySelector(".chip").click()`);await sl(150);await T("while thinking","[...document.querySelectorAll('.msg')].map(m=>m.textContent.slice(0,40)).join(' => ')");
+await sl(1000);await T("reply","[...document.querySelectorAll('.msg')].at(-1).textContent.slice(0,70)+' | '+document.querySelector('.spent').textContent.slice(0,28)");
+await ev(`document.querySelector(".chip").click()`);await sl(1150);await ev(`[...document.querySelectorAll(".chip")].find(b=>b.textContent.startsWith("Explain")).click()`);await sl(1150);await ev(`[...document.querySelectorAll(".chip")].find(b=>b.textContent.startsWith("Which")).click()`);await sl(1150);
+await ev(`(()=>{const i=document.querySelector(".say input");i.value="Who wrote pr10?";document.querySelector(".say").requestSubmit()})()`);await sl(1150);
+await T("after five questions","document.querySelectorAll('.msg').length+' messages | '+document.querySelector('.spent').textContent.slice(0,28)+' | last: '+[...document.querySelectorAll('.msg')].at(-1).textContent.slice(0,45)+' | choices still shown: '+document.querySelectorAll('.choice').length");
+await ev(`document.querySelector(".later button").click()`);await sl(150);await T("paused to decide","document.querySelector('.later').textContent");
+await ev(`document.querySelector(".choice").click()`);await sl(200);await T("answered","location.hash+' | '+document.querySelector('h1').textContent+' | '+document.querySelector('.need').innerText.replace(/\\n/g,' / ')+' | manifest: '+document.querySelector('.work .cond').textContent");
+await ev(`document.querySelector("a.need.ok").click()`);await sl(200);await T("looking back","document.querySelector('.answered').innerText.replace(/\\n/g,' / ').slice(0,60)+' | '+document.querySelector('.chat h2').textContent+' | messages kept: '+document.querySelectorAll('.msg').length+' | can still ask: '+!!document.querySelector('.say')");
+await nav("view=now&toast=0");await ev(`document.querySelector(".work button").click()`);await sl(150);await T("paused from the list","document.querySelector('.work .cond').textContent+' | button: '+document.querySelector('.work button').textContent+' | hash: '+location.hash");
+await ev(`document.querySelector(".work a.name").click()`);await sl(250);await T("run page","location.hash+' | '+document.querySelector('.status').textContent.slice(0,40)+' | buttons: '+[...document.querySelectorAll('.ctl button')].map(b=>b.textContent).join(', ')");
+await ev(`document.querySelector(".ctl button").click()`);await sl(150);await T("resumed","document.querySelector('.status .cond').textContent");
+await ev(`document.querySelectorAll(".ctl button")[1].click()`);await sl(150);await T("stop asks first","document.querySelector('.ctl').innerText.replace(/\\n/g,' / ')");
+await ev(`document.querySelector(".ctl button").click()`);await sl(200);await T("stopped by you","document.querySelector('.sum').innerText.replace(/\\n/g,' / ').slice(0,150)");
+await nav("view=now&toast=0");await T("home after stop","[...document.querySelectorAll('.work')].map(w=>w.querySelector('.name').textContent+': '+w.querySelector('.cond').textContent).join(', ')");
+await nav("view=now&run=manifest&toast=0");await ev(`[...document.querySelectorAll(".row")].find(r=>r.textContent.startsWith("pr10")).click()`);await sl(200);await T("item click","document.querySelector('.story').innerText.replace(/\\n/g,' / ').slice(0,100)");
+await ev(`document.querySelector(".item[data-id=pr08]").dispatchEvent(new MouseEvent("click",{bubbles:true}))`);await sl(200);await T("graph click","document.querySelector('.story h2').textContent");
+await nav("view=stuck");await T("stuck","document.title+' | '+document.querySelector('.need').innerText.replace(/\\n/g,' / ')");
+await nav("view=stopped");await T("stopped","document.title+' | '+document.querySelector('.need').innerText.replace(/\\n/g,' / ')+' | pause buttons: '+document.querySelectorAll('.work button').length");
+await nav("view=done&run=manifest&toast=0");await ev(`document.querySelector(".replay button").click()`);await sl(900);await T("replay","document.querySelector('.replay button').textContent+', '+document.querySelector('output').value");
+console.log("JS errors:",errs,"layout problems:",bad);quit(0);

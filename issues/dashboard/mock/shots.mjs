@@ -1,0 +1,14 @@
+import {spawn} from "node:child_process";import fs from "node:fs";import os from "node:os";
+const dir=import.meta.dirname,prof=fs.mkdtempSync(os.tmpdir()+"/shots-"),b=spawn("brave",["--headless=new","--disable-gpu","--no-first-run","--remote-debugging-port=9377","--user-data-dir="+prof,"about:blank"],{stdio:"ignore",detached:true});
+const quit=c=>{try{process.kill(-b.pid,"SIGTERM")}catch{}setTimeout(()=>{fs.rmSync(prof,{recursive:true,force:true,maxRetries:5});process.exit(c)},500)};setTimeout(()=>{console.log("TIMEOUT");quit(1)},40000);
+const sl=ms=>new Promise(r=>setTimeout(r,ms));let tabs;for(let i=0;i<60;i++){try{tabs=await(await fetch("http://127.0.0.1:9377/json")).json();if(tabs.some(t=>t.type=="page"))break}catch{}await sl(250)}
+const ws=new WebSocket(tabs.find(t=>t.type=="page").webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+let n=0;const w={};ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id)w[d.id](d.result||d.error);else if(d.method=="Runtime.exceptionThrown")console.log("JS ERROR",d.params.exceptionDetails.exception?.description)};
+const c=(method,params={})=>new Promise(r=>{w[++n]=r;ws.send(JSON.stringify({id:n,method,params}))});
+fs.mkdirSync(dir+"/screenshots",{recursive:true});await c("Runtime.enable");await c("Page.enable");
+for(const[name,hash,width]of [["home", "view=now&toast=0", 1280], ["home-wide", "view=now&toast=0", 3840], ["ask", "view=ask&toast=0", 1280], ["ask-q", "view=ask&ask=real&toast=0", 1280], ["ask-q-wide", "view=ask&ask=real&toast=0", 3840], ["ask-run", "view=ask&run=manifest&toast=0", 1920], ["stuck", "view=stuck&toast=0", 1280], ["stopped", "view=stopped&toast=0", 1280], ["many", "view=many&toast=0", 1280], ["many-wide", "view=many&toast=0", 3840], ["many-q", "view=many&ask=table&toast=0", 1920], ["run", "view=now&run=manifest&toast=0", 1280], ["run-wide", "view=now&run=manifest&toast=0", 3840], ["done", "view=done&run=manifest&toast=0", 1280], ["done-wide", "view=done&run=manifest&toast=0", 3840], ["done-home", "view=done&toast=0", 1280], ["bad", "view=bad&run=billing&toast=0", 1280], ["empty", "view=empty&toast=0", 1280], ["day", "view=many&light=day&toast=0", 1920], ["day-q", "view=many&ask=tests&light=day&toast=0", 1920]].filter(s=>!process.argv[2]||process.argv.slice(2).includes(s[0]))){
+ await c("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:false});await c("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"light"}]});
+ await c("Page.navigate",{url:"about:blank"});await c("Page.navigate",{url:`file://${dir}/index.html#${hash}`});await sl(500);
+ const o=await c("Runtime.evaluate",{expression:"document.documentElement.scrollWidth-innerWidth"});
+ const s=await c("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});fs.writeFileSync(dir+"/screenshots/"+name+".png",Buffer.from(s.data,"base64"));console.log(name,"ok, page overflow px:",o.result.value)}
+quit(0);

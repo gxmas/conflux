@@ -1,0 +1,22 @@
+const PILOT={"id": "manifest-pilot", "real": true, "state": "running", "elapsed": 20.72, "limit": 20, "items": [{"id": "pr01", "title": "Manifest file: types, parser, checks", "after": [], "attempt": 1, "cost": 0.9630997000000002, "segs": [["write", 0.0, 4.6], ["check", 4.6, 6.2], ["review", 6.2, 6.57], ["merge", 6.57, 10.23]], "state": "done"}, {"id": "pr03", "title": "Manifest-installs state file", "after": [], "attempt": 1, "cost": 0.9787739000000001, "segs": [["write", 0.0, 4.0], ["check", 4.0, 5.63], ["review", 5.63, 9.52], ["queue", 9.52, 10.23], ["merge", 10.23, 14.17]], "state": "done"}, {"id": "pr04", "title": "Match a manifest to the subscriptions", "after": ["pr01"], "attempt": 1, "cost": 0.5649346000000001, "segs": [["write", 10.23, 13.73], ["check", 13.73, 15.38], ["review", 15.38, 19.53], ["merge", 19.53, 20.72]], "state": "merge"}]};
+const N={write:"Writing",check:"Tests",review:"Review",queue:"Waiting to merge",merge:"Merging"};
+const S={...N,write:"Writing code",check:"Running tests",review:"Being reviewed",merge:"Merging",done:"Merged",blocked:"Waiting",question:"Needs an answer"};
+const it=(id,title,after,state,attempt,cost,segs,fail)=>({id,title,after,state,attempt,cost,segs,fail});
+const billing=(mode)=>({id:"billing",state:"running",elapsed:31,limit:15,items:[
+ it("api-1","Refund model",[], "done",1,.94,[["write",0,5],["check",5,7],["review",7,9],["merge",9,13]]),
+ it("api-2","Store refunds",["api-1"],mode!="f"?"question":"write",1,mode!="f"?.61:0,[["write",13,mode!="f"?19:31]]),
+ it("api-3","Refund endpoint",["api-1"],mode!="q"?"question":"check",mode!="q"?3:2,2.1,mode!="q"?[["write",13,17],["check",17,19],["write",19,22],["check",22,24],["write",24,27],["check",27,28]]:[["write",13,18],["check",18,20],["write",20,28],["check",28,31]],mode!="q"?[19,24,28]:[20]),
+ it("ui-4","Refund button",["api-2"],"blocked",0,0,[])]});
+const Q={q:{run:"billing",item:"api-2",wait:12,kind:"asks",text:"Which table should hold refunds?",opts:["payments","refunds (recommended)"],cmd:"conflux answer billing Q-1 2"},
+ f:{run:"billing",item:"api-3",wait:3,kind:"failed 3 times",text:"Tests failed on all three attempts. Try again?",opts:["Retry (recommended)","Raise the limit","Drop the item"],cmd:"conflux answer billing Q-2 1"}};
+const fin=(id,n,cost,mins,px=id.split("-")[0]+"-")=>({id,state:"done",elapsed:mins,limit:0,items:Array.from({length:n},(_,i)=>{const s=i*mins/n,w=mins/n;return it(px+(i+1),"Part "+(i+1),i?[px+i]:[],"done",1,cost/n,[["write",s,s+w*.4],["check",s+w*.4,s+w*.6],["review",s+w*.6,s+w*.7],["merge",s+w*.7,s+w]])})});
+const many=["search","auth-cleanup","emails","exports","mobile-nav","audit-log"].map((id,i)=>{const r=fin(id,3+i%4,2+i*.7,20+i*6);if(i<4){r.state="running";const l=r.items.at(-1);l.state="merge";l.segs.at(-1)[2]=r.elapsed;r.limit=10}return r});
+// Live runs at different points, so the small rivers show early, middle and late runs.
+const go_=(id,limit,elapsed,rows)=>({id,limit,elapsed,state:"running",items:rows.map(([n,title,after,state,cost,...t])=>it(id.split("-")[0]+"-"+n,title,after.map(a=>id.split("-")[0]+"-"+a),state,t.length?1:0,cost,["write","check","review","merge"].slice(0,Math.max(0,t.length-1)).map((k,i)=>[k,t[i],t[i+1]])))});
+many.splice(0,4,
+ go_("search",10,16,[[1,"Index the titles",[],"done",.8,0,4,6,7,9],[2,"Rank the results",[1],"review",0,9,13,15,16],[3,"Search box",[1],"write",0,9,16],[4,"Show the matches",[2,3],"blocked",0]]),
+ go_("auth-cleanup",10,5,[[1,"Remove the old tokens",[],"write",0,0,5],[2,"One session type",[1],"blocked",0],[3,"Log out everywhere",[2],"blocked",0],[4,"Update the docs",[3],"blocked",0]]),
+ go_("emails",10,24,[[1,"Templates",[],"done",.7,0,5,7,8,10],[2,"Send queue",[],"done",.9,0,7,10,11,13],[3,"Receipts",[1],"done",.6,10,14,16,17,19],[4,"Reminders",[2],"check",0,13,22,24],[5,"Unsubscribe link",[3,4],"blocked",0]]),
+ go_("exports",10,38,[[1,"CSV writer",[],"done",.7,0,4,6,7,9],[2,"Column picker",[1],"done",.8,9,13,15,16,18],[3,"Large files",[1],"done",1.1,9,17,20,21,24],[4,"Download page",[2,3],"merge",1.5,24,31,34,36,38]]));
+const V={quiet:["All quiet",[PILOT,fin("docs-site",5,3.1,42)],[]],question:["A question",[billing("q"),PILOT,fin("docs-site",5,3.1,42)],[Q.q]],failed:["A failed item",[billing("f"),PILOT,fin("docs-site",5,3.1,42)],[Q.f]],
+ many:["Ten runs",[billing("qf"),PILOT,...many,fin("docs-site",5,3.1,42),fin("cleanup",2,.8,11)],[Q.q,Q.f]],empty:["No runs yet",[],[]]};
